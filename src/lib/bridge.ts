@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AccountsStore,
   BootstrapPayload,
   CoreEngineMod,
   DeviceCodeStart,
@@ -7,10 +8,14 @@ import type {
   LauncherProfile,
   ModrinthModInfo,
   PollLoginResult,
+  RefreshSessionResult,
   StartupCache,
+  StoredAccount,
 } from "../types";
 
 const LOCAL_CACHE_KEY = "velox_launcher_startup_cache_v2";
+const LOCAL_ACCOUNTS_KEY = "velox_launcher_accounts_v1";
+export const DEFAULT_AZURE_CLIENT_ID = "5340ef7d-e056-4a03-9387-e0b4cdffcbcc";
 
 export const CORE_ENGINE_MODS: CoreEngineMod[] = [
   {
@@ -98,11 +103,12 @@ export function getDefaultCache(): StartupCache {
     activeProfileId: "velox-1.21.4",
     javaPath:
       "C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
-    azureClientId: "",
+    azureClientId: DEFAULT_AZURE_CLIENT_ID,
     accountName: null,
     accountUuid: null,
     closeOnLaunch: false,
     prewarmManifestCache: true,
+    reduceAnimations: false,
     profiles: [
       {
         id: "velox-1.21.4",
@@ -248,16 +254,51 @@ export function getDefaultCache(): StartupCache {
   };
 }
 
+function loadLocalAccounts(): AccountsStore {
+  try {
+    const raw = localStorage.getItem(LOCAL_ACCOUNTS_KEY);
+    if (raw) return JSON.parse(raw) as AccountsStore;
+  } catch {
+    // ignore
+  }
+  return { activeAccountId: null, accounts: [] };
+}
+
+function saveLocalAccounts(store: AccountsStore): void {
+  localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(store));
+}
+
+function browserDeterministicOfflineUuid(username: string): string {
+  // Deterministic preview-only fallback UUID when running in browser dev preview (native Rust uses real MD5 UUIDv3)
+  let h1 = 0xdeadbeef ^ username.length;
+  let h2 = 0x41c6ce57 ^ username.length;
+  for (let i = 0; i < username.length; i++) {
+    const ch = username.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  const hex =
+    ((h1 >>> 0).toString(16).padStart(8, "0") +
+      (h2 >>> 0).toString(16).padStart(8, "0") +
+      ((h1 ^ h2) >>> 0).toString(16).padStart(8, "0") +
+      ((h1 + h2) >>> 0).toString(16).padStart(8, "0")).slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-3${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 export async function bootstrapLauncher(): Promise<BootstrapPayload> {
   const start = performance.now();
   if (isTauriRuntime()) {
     const res = await invoke<BootstrapPayload>("bootstrap_launcher");
+    const merged = {
+      ...getDefaultCache(),
+      ...res.state,
+    };
+    if (!merged.azureClientId.trim()) {
+      merged.azureClientId = DEFAULT_AZURE_CLIENT_ID;
+    }
     return {
       ...res,
-      state: {
-        ...getDefaultCache(),
-        ...res.state,
-      },
+      state: merged,
     };
   }
 
@@ -266,6 +307,9 @@ export async function bootstrapLauncher(): Promise<BootstrapPayload> {
     const raw = localStorage.getItem(LOCAL_CACHE_KEY);
     if (raw) {
       state = { ...state, ...(JSON.parse(raw) as Partial<StartupCache>) };
+      if (!state.azureClientId.trim()) {
+        state.azureClientId = DEFAULT_AZURE_CLIENT_ID;
+      }
     }
   } catch {
     // fallback
@@ -273,6 +317,7 @@ export async function bootstrapLauncher(): Promise<BootstrapPayload> {
 
   return {
     state,
+    accounts: loadLocalAccounts(),
     javaInstallations: [
       {
         path: "C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
@@ -310,6 +355,79 @@ export async function openExternalUrl(url: string): Promise<void> {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+// --- Independent Offline Profile System ---
+
+export async function createOfflineAccount(
+  username: string
+): Promise<AccountsStore> {
+  if (isTauriRuntime()) {
+    return invoke<AccountsStore>("create_offline_account", { username });
+  }
+
+  const clean = username.trim();
+  if (clean.length < 3 || clean.length > 16 || !/^[A-Za-z0-9_]+$/.test(clean)) {
+    throw new Error(
+      "Use de 3 a 16 caracteres (apenas letras, números e underline)."
+    );
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const id = `offline:${clean.toLowerCase()}`;
+  const store = loadLocalAccounts();
+  const existing = store.accounts.find((a) => a.id === id);
+
+  if (existing) {
+    existing.username = clean;
+    existing.lastUsedAt = now;
+  } else {
+    const entry: StoredAccount = {
+      id,
+      kind: "offline",
+      username: clean,
+      uuid: browserDeterministicOfflineUuid(clean),
+      skinUrl: null,
+      skinVariant: null,
+      licenseVerified: false,
+      tokenExpiresAt: null,
+      createdAt: now,
+      lastUsedAt: now,
+    };
+    store.accounts.push(entry);
+  }
+
+  store.activeAccountId = id;
+  saveLocalAccounts(store);
+  return store;
+}
+
+export async function selectAccount(accountId: string): Promise<AccountsStore> {
+  if (isTauriRuntime()) {
+    return invoke<AccountsStore>("select_account", { accountId });
+  }
+  const store = loadLocalAccounts();
+  const target = store.accounts.find((a) => a.id === accountId);
+  if (!target) throw new Error("Conta não encontrada.");
+  target.lastUsedAt = Math.floor(Date.now() / 1000);
+  store.activeAccountId = accountId;
+  saveLocalAccounts(store);
+  return store;
+}
+
+export async function deleteAccount(accountId: string): Promise<AccountsStore> {
+  if (isTauriRuntime()) {
+    return invoke<AccountsStore>("delete_account", { accountId });
+  }
+  const store = loadLocalAccounts();
+  store.accounts = store.accounts.filter((a) => a.id !== accountId);
+  if (store.activeAccountId === accountId) {
+    store.activeAccountId = store.accounts[0]?.id ?? null;
+  }
+  saveLocalAccounts(store);
+  return store;
+}
+
+// --- Independent Official Microsoft OAuth System ---
+
 export async function startMicrosoftLogin(
   clientId: string
 ): Promise<DeviceCodeStart> {
@@ -317,7 +435,7 @@ export async function startMicrosoftLogin(
     return invoke<DeviceCodeStart>("start_microsoft_login", { clientId });
   }
   throw new Error(
-    "O login Microsoft Device Code roda no aplicativo desktop Tauri (.exe) para evitar bloqueio CORS do navegador."
+    "A autenticação oficial Microsoft roda no app desktop Velox MC (.exe) para proteger tokens no cofre do Windows e evitar CORS."
   );
 }
 
@@ -334,8 +452,22 @@ export async function pollMicrosoftLogin(
   return {
     status: "error",
     account: null,
+    store: null,
     message: "Execute no app desktop Velox MC (.exe).",
   };
+}
+
+export async function refreshMicrosoftSession(
+  clientId: string,
+  accountId: string
+): Promise<RefreshSessionResult> {
+  if (isTauriRuntime()) {
+    return invoke<RefreshSessionResult>("refresh_microsoft_session", {
+      clientId,
+      accountId,
+    });
+  }
+  throw new Error("A renovação segura de token ocorre no app desktop Velox MC.");
 }
 
 export async function searchModrinthMods(
@@ -385,24 +517,64 @@ export async function searchModrinthMods(
 
 export async function prepareFastLaunch(
   profile: LauncherProfile,
-  hasOfficialToken: boolean
+  accountId: string | null,
+  azureClientId: string
 ): Promise<LaunchPreparationReport> {
   if (isTauriRuntime()) {
     return invoke<LaunchPreparationReport>("prepare_launch", {
       profile,
-      hasOfficialToken,
+      accountId,
+      azureClientId,
     });
   }
 
   const start = performance.now();
-  await new Promise((r) => setTimeout(r, 180));
+  await new Promise((r) => setTimeout(r, 150));
   const elapsedMs = Math.round(performance.now() - start);
   const minMb = Math.max(1024, Math.floor(profile.memoryMb / 2));
+  const store = loadLocalAccounts();
+  const active = store.accounts.find(
+    (a) => a.id === (accountId ?? store.activeAccountId)
+  );
 
+  if (!active) {
+    return {
+      profileId: profile.id,
+      mcVersion: profile.mcVersion,
+      loader: `${profile.loader} ${profile.loaderVersion}`,
+      authMode: "none",
+      playerName: null,
+      playerUuid: null,
+      licenseVerified: false,
+      readyToLaunch: false,
+      modsReady: profile.enabledMods.length,
+      modsFromCache: profile.enabledMods.length,
+      jvmArgs: [
+        `-Xms${minMb}M`,
+        `-Xmx${profile.memoryMb}M`,
+        "-XX:+UseZGC",
+        "-XX:+ZGenerational",
+      ],
+      elapsedMs,
+      message:
+        "Selecione uma conta Microsoft oficial ou crie um perfil offline na aba Contas.",
+    };
+  }
+
+  const hasVerifiedMs = store.accounts.some(
+    (a) => a.kind === "microsoft" && a.licenseVerified
+  );
   return {
     profileId: profile.id,
     mcVersion: profile.mcVersion,
     loader: `${profile.loader} ${profile.loaderVersion}`,
+    authMode: active.kind,
+    playerName: active.username,
+    playerUuid: active.uuid,
+    licenseVerified:
+      active.kind === "microsoft" ? active.licenseVerified : hasVerifiedMs,
+    readyToLaunch:
+      active.kind === "microsoft" ? active.licenseVerified : hasVerifiedMs,
     modsReady: profile.enabledMods.length,
     modsFromCache: profile.enabledMods.length,
     jvmArgs: [
@@ -413,9 +585,9 @@ export async function prepareFastLaunch(
       "-XX:+AlwaysPreTouch",
     ],
     elapsedMs,
-    requiresMicrosoftAuth: !hasOfficialToken,
-    message: hasOfficialToken
-      ? `Engine pronta em ${elapsedMs} ms (${profile.enabledMods.length} módulos em cache).`
-      : `Engine preparada em ${elapsedMs} ms (${profile.enabledMods.length} módulos prontos). Conecte sua conta Microsoft oficial para iniciar o jogo.`,
+    message:
+      active.kind === "microsoft"
+        ? `Sessão oficial Microsoft (${active.username}) pronta em ${elapsedMs} ms.`
+        : `Perfil offline "${active.username}" preparado em ${elapsedMs} ms (modo local para instalações licenciadas, sem token Microsoft fabricado).`,
   };
 }

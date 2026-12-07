@@ -42,6 +42,26 @@ export interface SkinEntry {
   active: boolean;
 }
 
+export type AccountKind = "microsoft" | "offline";
+
+export interface StoredAccount {
+  id: string;
+  kind: AccountKind;
+  username: string;
+  uuid: string;
+  skinUrl: string | null;
+  skinVariant: "classic" | "slim" | null;
+  licenseVerified: boolean;
+  tokenExpiresAt: number | null;
+  createdAt: number;
+  lastUsedAt: number;
+}
+
+export interface AccountsStore {
+  activeAccountId: string | null;
+  accounts: StoredAccount[];
+}
+
 export interface StartupCache {
   activeProfileId: string;
   javaPath: string | null;
@@ -50,6 +70,7 @@ export interface StartupCache {
   accountUuid: string | null;
   closeOnLaunch: boolean;
   prewarmManifestCache: boolean;
+  reduceAnimations: boolean;
   profiles: LauncherProfile[];
   hud: ClientHudConfig;
   skins: SkinEntry[];
@@ -63,6 +84,7 @@ export interface JavaInstallation {
 
 export interface BootstrapPayload {
   state: StartupCache;
+  accounts: AccountsStore;
   javaInstallations: JavaInstallation[];
   coldStartMs: number;
 }
@@ -80,11 +102,15 @@ export interface LaunchPreparationReport {
   profileId: string;
   mcVersion: string;
   loader: string;
+  authMode: "microsoft" | "offline" | "none";
+  playerName: string | null;
+  playerUuid: string | null;
+  licenseVerified: boolean;
+  readyToLaunch: boolean;
   modsReady: number;
   modsFromCache: number;
   jvmArgs: string[];
   elapsedMs: number;
-  requiresMicrosoftAuth: boolean;
   message: string;
 }
 
@@ -97,16 +123,16 @@ export interface DeviceCodeStart {
   message: string;
 }
 
-export interface OfficialAccount {
-  username: string;
-  uuid: string;
-  accessToken: string;
-}
-
 export interface PollLoginResult {
   status: "pending" | "authorized" | "error";
-  account: OfficialAccount | null;
+  account: StoredAccount | null;
+  store: AccountsStore | null;
   message: string;
+}
+
+export interface RefreshSessionResult {
+  store: AccountsStore;
+  account: StoredAccount;
 }
 
 export type ModCategory =

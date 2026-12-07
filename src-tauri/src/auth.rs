@@ -1,13 +1,22 @@
 use serde::{Deserialize, Serialize};
 use std::process::Command;
 
+use crate::accounts::{
+    load_accounts_store, load_secret_tokens, now_unix_secs, upsert_microsoft_account, AccountKind,
+    AccountsStore, SecretTokenBundle, StoredAccount,
+};
+
 const MS_DEVICE_CODE_URL: &str =
     "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 const MS_TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
 const XBL_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_AUTH_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
+const MC_ENTITLEMENTS_URL: &str = "https://api.minecraftservices.com/entitlements/mcstore";
 const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+
+/// Refresh tokens automatically when less than 5 minutes remain before expiry.
+const REFRESH_MARGIN_SECS: u64 = 300;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,19 +29,12 @@ pub struct DeviceCodeStart {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OfficialAccount {
-    pub username: String,
-    pub uuid: String,
-    pub access_token: String,
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PollLoginResult {
     pub status: String, // "pending" | "authorized" | "error"
-    pub account: Option<OfficialAccount>,
+    pub account: Option<StoredAccount>,
+    pub store: Option<AccountsStore>,
     pub message: String,
 }
 
@@ -49,13 +51,40 @@ struct MsDeviceCodeResponse {
 #[derive(Debug, Deserialize)]
 struct MsTokenResponse {
     access_token: Option<String>,
+    refresh_token: Option<String>,
     error: Option<String>,
     error_description: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct EntitlementsResponse {
+    #[serde(default)]
+    items: Vec<EntitlementItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EntitlementItem {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MinecraftProfileResponse {
+    id: String,
+    name: String,
+    #[serde(default)]
+    skins: Vec<MinecraftSkinItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MinecraftSkinItem {
+    state: Option<String>,
+    url: Option<String>,
+    variant: Option<String>,
+}
+
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent("VeloxMC/0.2.0")
+        .user_agent("VeloxMC/0.3.0")
         .build()
         .map_err(|e| e.to_string())
 }
@@ -122,7 +151,7 @@ pub async fn start_device_code_flow(client_id: &str) -> Result<DeviceCodeStart, 
     })
 }
 
-/// Checks if the user finished authorizing the device code, then exchanges MS -> XBL -> XSTS -> Minecraft profile.
+/// Polls Microsoft OAuth token endpoint, then runs full XBL -> XSTS -> Minecraft -> Entitlements -> Profile/Skin chain.
 pub async fn poll_device_code_login(
     client_id: &str,
     device_code: &str,
@@ -145,12 +174,14 @@ pub async fn poll_device_code_login(
             return Ok(PollLoginResult {
                 status: "pending".into(),
                 account: None,
+                store: None,
                 message: "Aguardando confirmação no navegador...".into(),
             });
         }
         return Ok(PollLoginResult {
             status: "error".into(),
             account: None,
+            store: None,
             message: ms.error_description.unwrap_or(err),
         });
     }
@@ -158,7 +189,95 @@ pub async fn poll_device_code_login(
     let ms_access = ms
         .access_token
         .ok_or_else(|| "Token Microsoft ausente na resposta.".to_string())?;
+    let ms_refresh = ms
+        .refresh_token
+        .ok_or_else(|| "Refresh token Microsoft ausente (verifique escopo offline_access).".to_string())?;
 
+    let (store, account) = complete_minecraft_exchange(&http, &ms_access, &ms_refresh).await?;
+    Ok(PollLoginResult {
+        status: "authorized".into(),
+        message: format!(
+            "Conta oficial {} conectada com licença verificada!",
+            account.username
+        ),
+        account: Some(account),
+        store: Some(store),
+    })
+}
+
+/// Renews an existing Microsoft account's session using its securely stored refresh token.
+pub async fn refresh_microsoft_account(
+    client_id: &str,
+    account_id: &str,
+) -> Result<(AccountsStore, StoredAccount), String> {
+    let trimmed_client = client_id.trim();
+    if trimmed_client.is_empty() {
+        return Err("Azure Client ID não configurado para renovar a sessão.".into());
+    }
+
+    let tokens = load_secret_tokens(account_id)?;
+    let http = client()?;
+    let resp = http
+        .post(MS_TOKEN_URL)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", trimmed_client),
+            ("refresh_token", tokens.ms_refresh_token.as_str()),
+            ("scope", "XboxLive.signin offline_access"),
+        ])
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let ms: MsTokenResponse = resp.json().await.map_err(|e| e.to_string())?;
+    if let Some(err) = ms.error {
+        return Err(format!(
+            "Falha ao renovar token Microsoft ({}): faça login novamente.",
+            ms.error_description.unwrap_or(err)
+        ));
+    }
+
+    let new_access = ms
+        .access_token
+        .ok_or_else(|| "Novo token Microsoft não retornado.".to_string())?;
+    let new_refresh = ms.refresh_token.unwrap_or(tokens.ms_refresh_token);
+
+    complete_minecraft_exchange(&http, &new_access, &new_refresh).await
+}
+
+/// Ensures the active Microsoft account has a fresh, non-expired Minecraft access token.
+pub async fn ensure_valid_microsoft_session(
+    client_id: &str,
+    account_id: &str,
+) -> Result<StoredAccount, String> {
+    let store = load_accounts_store();
+    let acc = store
+        .accounts
+        .into_iter()
+        .find(|a| a.id == account_id && a.kind == AccountKind::Microsoft)
+        .ok_or_else(|| "Conta Microsoft não encontrada.".to_string())?;
+
+    let now = now_unix_secs();
+    let needs_refresh = match acc.token_expires_at {
+        Some(exp) => now + REFRESH_MARGIN_SECS >= exp,
+        None => true,
+    };
+
+    if needs_refresh {
+        let (_, refreshed) = refresh_microsoft_account(client_id, account_id).await?;
+        Ok(refreshed)
+    } else {
+        // Verify credential exists in OS keyring
+        let _ = load_secret_tokens(account_id)?;
+        Ok(acc)
+    }
+}
+
+async fn complete_minecraft_exchange(
+    http: &reqwest::Client,
+    ms_access: &str,
+    ms_refresh: &str,
+) -> Result<(AccountsStore, StoredAccount), String> {
     // 1. Exchange Microsoft token for Xbox Live token
     let xbl_body = serde_json::json!({
         "Properties": {
@@ -169,22 +288,22 @@ pub async fn poll_device_code_login(
         "RelyingParty": "http://auth.xboxlive.com",
         "TokenType": "JWT"
     });
-    let xbl_json: serde_json::Value = http
+    let xbl_resp = http
         .post(XBL_AUTH_URL)
         .json(&xbl_body)
         .send()
         .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
         .map_err(|e| e.to_string())?;
-
+    if !xbl_resp.status().is_success() {
+        return Err("Falha ao autenticar no Xbox Live com essa conta Microsoft.".into());
+    }
+    let xbl_json: serde_json::Value = xbl_resp.json().await.map_err(|e| e.to_string())?;
     let xbl_token = xbl_json["Token"]
         .as_str()
-        .ok_or_else(|| "Falha ao obter token Xbox Live.".to_string())?;
+        .ok_or_else(|| "Token Xbox Live ausente.".to_string())?;
     let user_hash = xbl_json["DisplayClaims"]["xui"][0]["uhs"]
         .as_str()
-        .ok_or_else(|| "Falha ao obter user hash Xbox.".to_string())?;
+        .ok_or_else(|| "User hash Xbox ausente.".to_string())?;
 
     // 2. Exchange XBL token for XSTS token
     let xsts_body = serde_json::json!({
@@ -195,21 +314,30 @@ pub async fn poll_device_code_login(
         "RelyingParty": "rp://api.minecraftservices.com/",
         "TokenType": "JWT"
     });
-    let xsts_json: serde_json::Value = http
+    let xsts_resp = http
         .post(XSTS_AUTH_URL)
         .json(&xsts_body)
         .send()
         .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
         .map_err(|e| e.to_string())?;
+    let xsts_status = xsts_resp.status();
+    let xsts_json: serde_json::Value = xsts_resp.json().await.map_err(|e| e.to_string())?;
+    if !xsts_status.is_success() {
+        if let Some(xerr) = xsts_json["XErr"].as_u64() {
+            return Err(match xerr {
+                2148916233 => "Esta conta Microsoft ainda não possui perfil Xbox criado.".into(),
+                2148916238 => "Conta de menor precisa ser liberada em um grupo Família da Microsoft.".into(),
+                _ => format!("Erro XSTS do Xbox Live (código {}).", xerr),
+            });
+        }
+        return Err("Falha ao obter token XSTS do Xbox Live.".into());
+    }
 
     let xsts_token = xsts_json["Token"]
         .as_str()
-        .ok_or_else(|| "Falha ao obter token XSTS (verifique conta Xbox).".to_string())?;
+        .ok_or_else(|| "Token XSTS ausente.".to_string())?;
 
-    // 3. Authenticate with Minecraft Services
+    // 3. Exchange XSTS token for Minecraft Services token
     let mc_body = serde_json::json!({
         "identityToken": format!("XBL3.0 x={};{}", user_hash, xsts_token)
     });
@@ -219,46 +347,81 @@ pub async fn poll_device_code_login(
         .send()
         .await
         .map_err(|e| e.to_string())?;
-
     if !mc_resp.status().is_success() {
         return Err(
-            "Mojang recusou o acesso. Verifique se o Azure App ID já foi aprovado no formulário da Mojang."
+            "Mojang recusou o acesso. Verifique se o Azure App ID já foi aprovado no formulário oficial da Mojang."
                 .into(),
         );
     }
-
     let mc_json: serde_json::Value = mc_resp.json().await.map_err(|e| e.to_string())?;
-    let mc_token = mc_json["access_token"]
+    let mc_access_token = mc_json["access_token"]
         .as_str()
         .ok_or_else(|| "Token do Minecraft não retornado.".to_string())?
         .to_string();
+    let expires_in = mc_json["expires_in"].as_u64().unwrap_or(86_400);
 
-    // 4. Fetch official Minecraft profile
-    let profile_resp = http
-        .get(MC_PROFILE_URL)
-        .bearer_auth(&mc_token)
+    // 4. Verify real Minecraft Java Edition license via official entitlements endpoint
+    let ent_resp = http
+        .get(MC_ENTITLEMENTS_URL)
+        .bearer_auth(&mc_access_token)
         .send()
         .await
         .map_err(|e| e.to_string())?;
-
-    if !profile_resp.status().is_success() {
-        return Err("Esta conta Microsoft não possui licença oficial do Minecraft Java Edition.".into());
+    if !ent_resp.status().is_success() {
+        return Err("Não foi possível verificar a licença do Minecraft na Mojang.".into());
+    }
+    let entitlements: EntitlementsResponse = ent_resp.json().await.map_err(|e| e.to_string())?;
+    let owns_minecraft = entitlements.items.iter().any(|item| {
+        item.name == "product_minecraft" || item.name == "game_minecraft"
+    });
+    if !owns_minecraft {
+        return Err(
+            "Esta conta Microsoft não possui licença oficial do Minecraft Java Edition.".into(),
+        );
     }
 
-    let profile_json: serde_json::Value = profile_resp.json().await.map_err(|e| e.to_string())?;
-    let username = profile_json["name"]
-        .as_str()
-        .unwrap_or("Player")
-        .to_string();
-    let uuid = profile_json["id"].as_str().unwrap_or("").to_string();
+    // 5. Fetch real player profile (username, UUID, active skin URL & variant)
+    let profile_resp = http
+        .get(MC_PROFILE_URL)
+        .bearer_auth(&mc_access_token)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !profile_resp.status().is_success() {
+        return Err("Perfil Minecraft Java não encontrado para esta conta.".into());
+    }
+    let profile: MinecraftProfileResponse =
+        profile_resp.json().await.map_err(|e| e.to_string())?;
 
-    Ok(PollLoginResult {
-        status: "authorized".into(),
-        account: Some(OfficialAccount {
-            username: username.clone(),
-            uuid,
-            access_token: mc_token,
-        }),
-        message: format!("Conectado como {}!", username),
-    })
+    let active_skin = profile
+        .skins
+        .iter()
+        .find(|s| s.state.as_deref() == Some("ACTIVE"))
+        .or_else(|| profile.skins.first());
+
+    let skin_url = active_skin.and_then(|s| s.url.clone());
+    let skin_variant = active_skin
+        .and_then(|s| s.variant.as_deref())
+        .map(|v| {
+            if v.eq_ignore_ascii_case("SLIM") {
+                "slim".to_string()
+            } else {
+                "classic".to_string()
+            }
+        });
+
+    let bundle = SecretTokenBundle {
+        ms_refresh_token: ms_refresh.to_string(),
+        mc_access_token,
+        expires_at: now_unix_secs() + expires_in,
+    };
+
+    upsert_microsoft_account(
+        profile.name,
+        profile.id,
+        skin_url,
+        skin_variant,
+        true,
+        bundle,
+    )
 }

@@ -67,6 +67,8 @@ pub struct StartupCache {
     pub account_uuid: Option<String>,
     pub close_on_launch: bool,
     pub prewarm_manifest_cache: bool,
+    #[serde(default)]
+    pub reduce_animations: bool,
     pub profiles: Vec<LauncherProfile>,
     pub hud: ClientHudConfig,
     pub skins: Vec<SkinEntry>,
@@ -94,15 +96,18 @@ pub fn client_config_path(profile_id: &str) -> PathBuf {
     dir.join("velox-client.json")
 }
 
+pub const DEFAULT_AZURE_CLIENT_ID: &str = "5340ef7d-e056-4a03-9387-e0b4cdffcbcc";
+
 pub fn default_startup_cache(detected_java: Option<String>) -> StartupCache {
     StartupCache {
         active_profile_id: "velox-1.21.4".into(),
         java_path: detected_java,
-        azure_client_id: String::new(),
+        azure_client_id: DEFAULT_AZURE_CLIENT_ID.into(),
         account_name: None,
         account_uuid: None,
         close_on_launch: false,
         prewarm_manifest_cache: true,
+        reduce_animations: false,
         profiles: vec![
             LauncherProfile {
                 id: "velox-1.21.4".into(),
@@ -252,7 +257,10 @@ pub fn default_startup_cache(detected_java: Option<String>) -> StartupCache {
 pub fn load_startup_cache(detected_java: Option<String>) -> StartupCache {
     let path = cache_file_path();
     if let Ok(raw) = fs::read_to_string(&path) {
-        if let Ok(parsed) = serde_json::from_str::<StartupCache>(&raw) {
+        if let Ok(mut parsed) = serde_json::from_str::<StartupCache>(&raw) {
+            if parsed.azure_client_id.trim().is_empty() {
+                parsed.azure_client_id = DEFAULT_AZURE_CLIENT_ID.into();
+            }
             return parsed;
         }
     }
