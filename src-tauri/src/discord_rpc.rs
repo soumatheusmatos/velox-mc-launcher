@@ -3,6 +3,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const VELOX_DISCORD_APP_ID: &str = "1579370771375988787";
+const VELOX_LOGO_URL: &str =
+    "https://raw.githubusercontent.com/soumatheusmatos/velox-mc-launcher/main/src-tauri/icons/128x128.png";
 
 struct RpcState {
     client: Option<DiscordIpcClient>,
@@ -76,7 +78,12 @@ pub fn set_menu_presence(detail: &str) {
             let payload = activity::Activity::new()
                 .details(detail)
                 .state("No menu · Velox MC Launcher")
-                .timestamps(activity::Timestamps::new().start(start));
+                .timestamps(activity::Timestamps::new().start(start))
+                .assets(
+                    activity::Assets::new()
+                        .large_image(VELOX_LOGO_URL)
+                        .large_text("Velox MC Launcher"),
+                );
             cli.set_activity(payload).is_err()
         } else {
             false
@@ -107,7 +114,12 @@ pub fn set_playing_presence(mc_version: &str, profile_name: &str) {
                 let payload = activity::Activity::new()
                     .details(&details)
                     .state(&state)
-                    .timestamps(activity::Timestamps::new().start(started));
+                    .timestamps(activity::Timestamps::new().start(started))
+                    .assets(
+                        activity::Assets::new()
+                            .large_image(VELOX_LOGO_URL)
+                            .large_text("Velox MC Launcher"),
+                    );
                 cli.set_activity(payload).is_err()
             } else {
                 false

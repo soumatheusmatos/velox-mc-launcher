@@ -144,13 +144,15 @@ export function PixelAmethystIcon({ className = "h-4 w-4" }: { className?: strin
 export function PixelVeloxCrest({ className = "h-8 w-8" }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges">
-      <rect x="1" y="2" width="4" height="4" fill="#b482ff" />
-      <rect x="11" y="2" width="4" height="4" fill="#b482ff" />
-      <rect x="2" y="5" width="4" height="4" fill="#8a3dff" />
-      <rect x="10" y="5" width="4" height="4" fill="#8a3dff" />
-      <rect x="4" y="8" width="8" height="4" fill="#772be8" />
-      <rect x="6" y="11" width="4" height="3" fill="#571cb8" />
-      <rect x="6" y="3" width="4" height="3" fill="#e5d0ff" />
+      <rect x="1" y="2" width="4" height="3" fill="#b482ff" />
+      <rect x="11" y="2" width="4" height="3" fill="#b482ff" />
+      <rect x="2" y="5" width="4" height="3" fill="#9a55ff" />
+      <rect x="10" y="5" width="4" height="3" fill="#9a55ff" />
+      <rect x="4" y="8" width="3" height="3" fill="#8a3dff" />
+      <rect x="9" y="8" width="3" height="3" fill="#8a3dff" />
+      <rect x="5" y="11" width="6" height="2" fill="#6d28d9" />
+      <rect x="6" y="13" width="4" height="1" fill="#571cb8" />
+      <rect x="7" y="14" width="2" height="1" fill="#471599" />
     </svg>
   );
 }

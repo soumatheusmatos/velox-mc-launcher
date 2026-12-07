@@ -351,7 +351,7 @@ export async function bootstrapLauncher(): Promise<BootstrapPayload> {
     accounts: loadLocalAccounts(),
     javaInstallations: [],
     coldStartMs: Math.max(1, Math.round(performance.now() - start)),
-    appVersion: "0.7.0",
+    appVersion: "0.7.1",
   };
 }
 
@@ -619,8 +619,8 @@ export async function checkUpdates(): Promise<UpdateCheckResult> {
     return invoke<UpdateCheckResult>("check_updates");
   }
   return {
-    currentVersion: "0.7.0",
-    latestVersion: "0.7.0",
+    currentVersion: "0.7.1",
+    latestVersion: "0.7.1",
     updateAvailable: false,
     releaseNotes: "Preview web local (auto-update ativo no app desktop instalado).",
     downloadUrl: null,
