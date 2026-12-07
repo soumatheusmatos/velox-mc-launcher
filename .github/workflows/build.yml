@@ -1,0 +1,36 @@
+name: Build Velox Launcher
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & build frontend
+        run: npm run build
+
+      - name: Build Tauri Windows binary
+        run: npm run tauri build -- --no-bundle
+
+      - name: Upload Velox Launcher executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: velox-mc-launcher-windows
+          path: src-tauri/target/release/velox-mc-launcher.exe
