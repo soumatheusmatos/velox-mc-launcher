@@ -14,6 +14,7 @@ import {
   CORE_ENGINE_MODS,
   deleteAccount,
   getDefaultCache,
+  getMinecraftVersions,
   listenLaunchProgress,
   persistLauncherState,
   prepareFastLaunch,
@@ -46,6 +47,7 @@ import type {
   HudModuleConfig,
   JavaInstallation,
   LaunchPreparationReport,
+  MinecraftVersionInfo,
   ModCategory,
   ModrinthModInfo,
   SkinEntry,
@@ -71,15 +73,6 @@ const CATEGORIES: ModCategory[] = [
   "Shaders",
   "Performance",
   "Interface",
-];
-
-const AVAILABLE_MC_VERSIONS = [
-  "1.21.4",
-  "1.21.11",
-  "1.21.1",
-  "1.21",
-  "1.20.4",
-  "1.20.1",
 ];
 
 const HUD_COLOR_SWATCHES = [
@@ -156,8 +149,11 @@ export default function App() {
   // HUD editor selected module
   const [selectedHudId, setSelectedHudId] = useState<string | null>("keystrokes");
 
-  // New version profile creator
-  const [newProfileVersion, setNewProfileVersion] = useState("1.21.11");
+  // Full Minecraft versions catalog from Mojang manifest
+  const [mcVersions, setMcVersions] = useState<MinecraftVersionInfo[]>([]);
+  const [includeSnapshots, setIncludeSnapshots] = useState(false);
+  const [newProfileVersion, setNewProfileVersion] = useState("1.21.4");
+  const [newProfileLoader, setNewProfileLoader] = useState<"fabric" | "vanilla">("fabric");
   const [newProfileName, setNewProfileName] = useState("");
 
   // Mods & Shaders Explorer
@@ -217,6 +213,20 @@ export default function App() {
       if (unlisten) unlisten();
     };
   }, [guestBypassed]);
+
+  useEffect(() => {
+    let active = true;
+    void getMinecraftVersions(includeSnapshots).then((list) => {
+      if (!active || list.length === 0) return;
+      setMcVersions(list);
+      if (!list.some((v) => v.id === newProfileVersion)) {
+        setNewProfileVersion(list[0].id);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [includeSnapshots]);
 
   const updateState = (updater: (prev: StartupCache) => StartupCache) => {
     setState((prev) => {
@@ -469,9 +479,17 @@ export default function App() {
 
   const handleCreateProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    const versionMeta = mcVersions.find((v) => v.id === newProfileVersion);
+    const effectiveLoader =
+      newProfileLoader === "fabric" && versionMeta?.fabricSupported !== false
+        ? "fabric"
+        : "vanilla";
     const label =
-      newProfileName.trim() || `Velox ${newProfileVersion}`;
-    const id = `velox-${newProfileVersion}-${Date.now().toString().slice(-4)}`;
+      newProfileName.trim() ||
+      (effectiveLoader === "fabric"
+        ? `Velox ${newProfileVersion}`
+        : `Vanilla ${newProfileVersion}`);
+    const id = `${effectiveLoader}-${newProfileVersion}-${Date.now().toString().slice(-4)}`;
     updateState((prev) => ({
       ...prev,
       activeProfileId: id,
@@ -481,25 +499,32 @@ export default function App() {
           id,
           name: label,
           mcVersion: newProfileVersion,
-          loader: "fabric",
-          loaderVersion: "0.16.10",
+          loader: effectiveLoader,
+          loaderVersion: effectiveLoader === "fabric" ? "latest" : "vanilla",
           memoryMb: 4096,
           jvmPreset: "zgc-gen",
-          enabledMods: [
-            "sodium",
-            "iris",
-            "lithium",
-            "ferrite-core",
-            "immediatelyfast",
-            "entityculling",
-          ],
+          enabledMods:
+            effectiveLoader === "fabric"
+              ? [
+                  "fabric-api",
+                  "sodium",
+                  "iris",
+                  "lithium",
+                  "ferrite-core",
+                  "immediatelyfast",
+                  "entityculling",
+                ]
+              : [],
           activeShader: null,
           lastPlayed: null,
         },
       ],
     }));
     setNewProfileName("");
-    notify(`Perfil "${label}" (${newProfileVersion}) criado!`, "success");
+    notify(
+      `Perfil "${label}" (${newProfileVersion} · ${effectiveLoader.toUpperCase()}) criado!`,
+      "success"
+    );
   };
 
   const updateHudModuleProps = (
@@ -1054,23 +1079,74 @@ export default function App() {
                 onSubmit={handleCreateProfile}
                 className="mc-panel flex flex-wrap items-end gap-3 p-4"
               >
-                <div className="min-w-[160px]">
-                  <label className="text-[11px] font-bold text-zinc-300">
-                    Versão do Minecraft
-                  </label>
+                <div className="min-w-[210px]">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-zinc-300">
+                      Versão do Minecraft ({mcVersions.length || "..."})
+                    </label>
+                    <label className="flex items-center gap-1 text-[10px] text-zinc-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeSnapshots}
+                        onChange={(e) => setIncludeSnapshots(e.target.checked)}
+                        className="accent-[#8a3dff]"
+                      />
+                      Snapshots
+                    </label>
+                  </div>
                   <select
                     value={newProfileVersion}
-                    onChange={(e) => setNewProfileVersion(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewProfileVersion(val);
+                      const info = mcVersions.find((v) => v.id === val);
+                      if (info && !info.fabricSupported) {
+                        setNewProfileLoader("vanilla");
+                      }
+                    }}
                     className="mt-1 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
                   >
-                    {AVAILABLE_MC_VERSIONS.map((v) => (
-                      <option key={v} value={v}>
-                        Minecraft {v} (Fabric)
+                    {mcVersions.length > 0 ? (
+                      mcVersions.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          Minecraft {v.id}
+                          {v.releaseType === "snapshot" ? " [Snapshot]" : ""}
+                          {v.fabricSupported ? " · Fabric/Vanilla" : " · Vanilla"}
+                        </option>
+                      ))
+                    ) : (
+                      <option value={newProfileVersion}>
+                        Carregando versões da Mojang...
                       </option>
-                    ))}
+                    )}
                   </select>
                 </div>
-                <div className="min-w-[200px] flex-1">
+
+                <div className="min-w-[140px]">
+                  <label className="text-[11px] font-bold text-zinc-300">
+                    Loader
+                  </label>
+                  <select
+                    value={newProfileLoader}
+                    onChange={(e) =>
+                      setNewProfileLoader(e.target.value as "fabric" | "vanilla")
+                    }
+                    className="mt-1 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
+                  >
+                    <option
+                      value="fabric"
+                      disabled={
+                        mcVersions.find((v) => v.id === newProfileVersion)
+                          ?.fabricSupported === false
+                      }
+                    >
+                      Fabric (Otimizado + Mods)
+                    </option>
+                    <option value="vanilla">Vanilla (Puro)</option>
+                  </select>
+                </div>
+
+                <div className="min-w-[180px] flex-1">
                   <label className="text-[11px] font-bold text-zinc-300">
                     Nome do Perfil (opcional)
                   </label>

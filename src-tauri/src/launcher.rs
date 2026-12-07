@@ -161,32 +161,43 @@ pub async fn prepare_and_launch_game(
             }
         };
 
-    // 2. Sync open-source Modrinth performance mods (Sodium, Iris, Lithium, etc.) into the instance mods/ folder
-    emit_stage(app, "Sincronizando Sodium, Iris e otimizações...");
-    let mut handles = Vec::new();
-    for slug in profile.enabled_mods.clone() {
-        let profile_id = profile.id.clone();
-        let mc_version = profile.mc_version.clone();
-        handles.push(tokio::spawn(async move {
-            ensure_mod_installed(&profile_id, &slug, &mc_version).await
-        }));
-    }
-
+    // 2. Sync Fabric API + open-source Modrinth performance mods (only for Fabric profiles)
     let mut mods_ready = 0usize;
     let mut mods_from_cache = 0usize;
-    for handle in handles {
-        if let Ok(Ok(res)) = handle.await {
-            mods_ready += 1;
-            if res.cached {
-                mods_from_cache += 1;
+    if profile.loader.eq_ignore_ascii_case("fabric") {
+        emit_stage(app, "Sincronizando Fabric API, Sodium, Iris e dependências...");
+        let mut slugs = profile.enabled_mods.clone();
+        if !slugs.is_empty() && !slugs.iter().any(|s| s == "fabric-api") {
+            slugs.insert(0, "fabric-api".into());
+        }
+
+        let mut handles = Vec::new();
+        for slug in slugs {
+            let profile_id = profile.id.clone();
+            let mc_version = profile.mc_version.clone();
+            handles.push(tokio::spawn(async move {
+                ensure_mod_installed(&profile_id, &slug, &mc_version).await
+            }));
+        }
+
+        for handle in handles {
+            if let Ok(Ok(res)) = handle.await {
+                mods_ready += 1;
+                if res.cached {
+                    mods_from_cache += 1;
+                }
             }
         }
-    }
 
-    // 2b. Download & pre-configure selected Iris shaderpack from Modrinth
-    if let Some(shader_slug) = profile.active_shader.as_deref().filter(|s| !s.is_empty() && *s != "none") {
-        emit_stage(app, &format!("Sincronizando shader Iris ({})...", shader_slug));
-        let _ = ensure_shader_installed(&profile.id, shader_slug, &profile.mc_version).await;
+        // 2b. Download & pre-configure selected Iris shaderpack from Modrinth
+        if let Some(shader_slug) = profile
+            .active_shader
+            .as_deref()
+            .filter(|s| !s.is_empty() && *s != "none")
+        {
+            emit_stage(app, &format!("Sincronizando shader Iris ({})...", shader_slug));
+            let _ = ensure_shader_installed(&profile.id, shader_slug, &profile.mc_version).await;
+        }
     }
 
     // 3. Resolve Java 21 path
@@ -200,6 +211,7 @@ pub async fn prepare_and_launch_game(
         SpawnGameRequest {
             profile_id: profile.id.clone(),
             mc_version: profile.mc_version.clone(),
+            loader: profile.loader.clone(),
             fabric_loader_version: profile.loader_version.clone(),
             java_path: resolved_java,
             jvm_args: jvm_args.clone(),

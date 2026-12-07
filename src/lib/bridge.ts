@@ -7,6 +7,7 @@ import type {
   DeviceCodeStart,
   LaunchPreparationReport,
   LauncherProfile,
+  MinecraftVersionInfo,
   ModrinthModInfo,
   PollLoginResult,
   RefreshSessionResult,
@@ -519,6 +520,58 @@ export async function searchModrinthMods(
     downloads: h.downloads,
     projectType: h.project_type,
   }));
+}
+
+export async function getMinecraftVersions(
+  includeSnapshots = false
+): Promise<MinecraftVersionInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<MinecraftVersionInfo[]>("get_minecraft_versions", {
+      includeSnapshots,
+    });
+  }
+
+  try {
+    const resp = await fetch(
+      "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+    );
+    if (!resp.ok) throw new Error("manifest error");
+    const data = (await resp.json()) as {
+      versions: Array<{ id: string; type: string; releaseTime: string }>;
+    };
+    return data.versions
+      .filter(
+        (v) =>
+          v.type === "release" || (includeSnapshots && v.type === "snapshot")
+      )
+      .map((v) => ({
+        id: v.id,
+        releaseType: v.type,
+        releaseTime: v.releaseTime,
+        fabricSupported:
+          /^1\.(1[4-9]|2[0-9])/.test(v.id) || v.type === "snapshot",
+      }));
+  } catch {
+    return [
+      "1.21.11",
+      "1.21.5",
+      "1.21.4",
+      "1.21.1",
+      "1.21",
+      "1.20.4",
+      "1.20.1",
+      "1.19.4",
+      "1.18.2",
+      "1.16.5",
+      "1.12.2",
+      "1.8.9",
+    ].map((id) => ({
+      id,
+      releaseType: "release",
+      releaseTime: "",
+      fabricSupported: /^1\.(1[4-9]|2[0-9])/.test(id),
+    }));
+  }
 }
 
 export async function checkUpdates(): Promise<UpdateCheckResult> {

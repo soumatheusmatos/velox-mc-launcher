@@ -91,6 +91,13 @@ export interface BootstrapPayload {
   appVersion: string;
 }
 
+export interface MinecraftVersionInfo {
+  id: string;
+  releaseType: string;
+  releaseTime: string;
+  fabricSupported: boolean;
+}
+
 export interface UpdateCheckResult {
   currentVersion: string;
   latestVersion: string;

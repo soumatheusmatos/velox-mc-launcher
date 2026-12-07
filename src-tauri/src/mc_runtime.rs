@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,8 +11,18 @@ use crate::cache::app_data_dir;
 const MOJANG_MANIFEST_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const FABRIC_META_BASE: &str = "https://meta.fabricmc.net/v2/versions/loader";
+const FABRIC_GAME_VERSIONS_URL: &str = "https://meta.fabricmc.net/v2/versions/game";
 const MOJANG_RESOURCES_BASE: &str = "https://resources.download.minecraft.net";
 const FABRIC_MAVEN_DEFAULT: &str = "https://maven.fabricmc.net/";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MinecraftVersionInfo {
+    pub id: String,
+    pub release_type: String,
+    pub release_time: String,
+    pub fabric_supported: bool,
+}
 
 #[derive(Debug, Deserialize)]
 struct VersionManifest {
@@ -22,11 +32,34 @@ struct VersionManifest {
 #[derive(Debug, Deserialize)]
 struct ManifestVersionEntry {
     id: String,
+    #[serde(rename = "type")]
+    release_type: String,
     url: String,
+    #[serde(rename = "releaseTime", default)]
+    release_time: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct FabricGameVersionEntry {
+    version: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct FabricLoaderListItem {
+    loader: FabricLoaderMeta,
+}
+
+#[derive(Debug, Deserialize)]
+struct FabricLoaderMeta {
+    version: String,
+    #[serde(default)]
+    stable: bool,
 }
 
 #[derive(Debug, Deserialize)]
 struct VersionMeta {
+    #[serde(rename = "mainClass")]
+    main_class: String,
     #[serde(rename = "assetIndex")]
     asset_index: AssetIndexRef,
     downloads: VersionDownloads,
@@ -108,6 +141,7 @@ struct FabricLibrary {
 pub struct SpawnGameRequest {
     pub profile_id: String,
     pub mc_version: String,
+    pub loader: String, // "fabric" | "vanilla"
     pub fabric_loader_version: String,
     pub java_path: String,
     pub jvm_args: Vec<String>,
@@ -115,6 +149,82 @@ pub struct SpawnGameRequest {
     pub uuid: String,
     pub user_type: String,
     pub access_token: String,
+}
+
+/// Fetches all official Minecraft release versions from Mojang's manifest and tags Fabric compatibility.
+pub async fn list_minecraft_versions(
+    include_snapshots: bool,
+) -> Result<Vec<MinecraftVersionInfo>, String> {
+    let client = http_client()?;
+
+    let manifest_cache = app_data_dir().join("cache").join("version_manifest_v2.json");
+    let manifest: VersionManifest = match client.get(MOJANG_MANIFEST_URL).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            let text = resp.text().await.map_err(|e| e.to_string())?;
+            let _ = fs::write(&manifest_cache, &text);
+            serde_json::from_str(&text).map_err(|e| e.to_string())?
+        }
+        _ => {
+            let cached = fs::read_to_string(&manifest_cache)
+                .map_err(|_| "Não foi possível carregar o manifesto de versões da Mojang.".to_string())?;
+            serde_json::from_str(&cached).map_err(|e| e.to_string())?
+        }
+    };
+
+    let fabric_versions: HashSet<String> = match client.get(FABRIC_GAME_VERSIONS_URL).send().await {
+        Ok(resp) if resp.status().is_success() => resp
+            .json::<Vec<FabricGameVersionEntry>>()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| e.version)
+            .collect(),
+        _ => HashSet::new(),
+    };
+
+    let mut list = Vec::new();
+    for v in manifest.versions {
+        let is_release = v.release_type == "release";
+        let is_snapshot = v.release_type == "snapshot";
+        if is_release || (include_snapshots && is_snapshot) {
+            let fabric_supported = if fabric_versions.is_empty() {
+                v.id.starts_with("1.14")
+                    || v.id.starts_with("1.15")
+                    || v.id.starts_with("1.16")
+                    || v.id.starts_with("1.17")
+                    || v.id.starts_with("1.18")
+                    || v.id.starts_with("1.19")
+                    || v.id.starts_with("1.20")
+                    || v.id.starts_with("1.21")
+            } else {
+                fabric_versions.contains(&v.id)
+            };
+            list.push(MinecraftVersionInfo {
+                id: v.id,
+                release_type: v.release_type,
+                release_time: v.release_time,
+                fabric_supported,
+            });
+        }
+    }
+
+    Ok(list)
+}
+
+async fn resolve_latest_fabric_loader(
+    client: &reqwest::Client,
+    mc_version: &str,
+    fallback: &str,
+) -> String {
+    let url = format!("{}/{}", FABRIC_META_BASE, mc_version);
+    if let Ok(resp) = client.get(&url).send().await {
+        if let Ok(items) = resp.json::<Vec<FabricLoaderListItem>>().await {
+            if let Some(best) = items.iter().find(|i| i.loader.stable).or(items.first()) {
+                return best.loader.version.clone();
+            }
+        }
+    }
+    fallback.to_string()
 }
 
 pub struct SpawnedGameInfo {
@@ -341,49 +451,61 @@ where
     )
     .await?;
 
-    // 3. Fetch Fabric Loader profile JSON for this Minecraft version
-    on_progress(&format!(
-        "Sincronizando Fabric Loader {}...",
-        req.fabric_loader_version
-    ));
-    let fabric_json_cache = velox_data
-        .join("fabric")
-        .join(format!(
-            "fabric-{}-{}.json",
-            req.mc_version, req.fabric_loader_version
+    // 3. Resolve Fabric Loader (if Fabric profile) or use Vanilla mainClass
+    let use_fabric = req.loader.eq_ignore_ascii_case("fabric");
+    let (main_class, fabric_libs) = if use_fabric {
+        let resolved_loader =
+            resolve_latest_fabric_loader(&client, &req.mc_version, &req.fabric_loader_version)
+                .await;
+        on_progress(&format!(
+            "Sincronizando Fabric Loader {}...",
+            resolved_loader
         ));
-    let fabric_text = if fabric_json_cache.exists() {
-        fs::read_to_string(&fabric_json_cache).map_err(|e| e.to_string())?
+        let fabric_json_cache = velox_data.join("fabric").join(format!(
+            "fabric-{}-{}.json",
+            req.mc_version, resolved_loader
+        ));
+        let fabric_text = if fabric_json_cache.exists() {
+            fs::read_to_string(&fabric_json_cache).map_err(|e| e.to_string())?
+        } else {
+            let url = format!(
+                "{}/{}/{}/profile/json",
+                FABRIC_META_BASE, req.mc_version, resolved_loader
+            );
+            let text = client
+                .get(&url)
+                .send()
+                .await
+                .map_err(|e| format!("Falha ao consultar Fabric Meta: {}", e))?
+                .error_for_status()
+                .map_err(|e| {
+                    format!(
+                        "Fabric Loader não disponível para {}: {}",
+                        req.mc_version, e
+                    )
+                })?
+                .text()
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Some(parent) = fabric_json_cache.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(&fabric_json_cache, &text);
+            text
+        };
+        let fabric_profile: FabricProfileJson =
+            serde_json::from_str(&fabric_text).map_err(|e| e.to_string())?;
+        (fabric_profile.main_class, fabric_profile.libraries)
     } else {
-        let url = format!(
-            "{}/{}/{}/profile/json",
-            FABRIC_META_BASE, req.mc_version, req.fabric_loader_version
-        );
-        let text = client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| format!("Falha ao consultar Fabric Meta: {}", e))?
-            .error_for_status()
-            .map_err(|e| format!("Fabric Loader não disponível para {}: {}", req.mc_version, e))?
-            .text()
-            .await
-            .map_err(|e| e.to_string())?;
-        if let Some(parent) = fabric_json_cache.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = fs::write(&fabric_json_cache, &text);
-        text
+        (version_meta.main_class.clone(), Vec::new())
     };
-    let fabric_profile: FabricProfileJson =
-        serde_json::from_str(&fabric_text).map_err(|e| e.to_string())?;
 
     // 4. Collect & download libraries in parallel (Fabric takes precedence on duplicate Maven coords)
-    on_progress("Baixando bibliotecas do Fabric e Minecraft...");
+    on_progress("Baixando bibliotecas do Minecraft...");
     let mut download_jobs: Vec<(String, String, PathBuf, Option<PathBuf>)> = Vec::new();
     let mut seen_keys: HashSet<String> = HashSet::new();
 
-    for lib in &fabric_profile.libraries {
+    for lib in &fabric_libs {
         let key = maven_key(&lib.name);
         if !seen_keys.insert(key) {
             continue;
@@ -543,10 +665,10 @@ where
 
     cmd.arg(format!("-Djava.library.path={}", natives_dir.to_string_lossy()))
         .arg("-Dminecraft.launcher.brand=VeloxMC")
-        .arg("-Dminecraft.launcher.version=0.4.0")
+        .arg("-Dminecraft.launcher.version=0.5.1")
         .arg("-cp")
         .arg(&cp_string)
-        .arg(&fabric_profile.main_class)
+        .arg(&main_class)
         .arg("--username")
         .arg(&req.username)
         .arg("--version")

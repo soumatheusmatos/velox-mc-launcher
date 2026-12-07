@@ -20,6 +20,7 @@ use cache::{load_startup_cache, save_startup_cache, StartupCache};
 use discord_rpc::{init_menu_presence_async, set_menu_presence, set_rpc_enabled};
 use java::{detect_java_installations, JavaInstallation};
 use launcher::{prepare_and_launch_game, warm_mojang_manifest_cache, LaunchPreparationReport};
+use mc_runtime::{list_minecraft_versions, MinecraftVersionInfo};
 use modrinth::{search_modrinth, ModrinthModInfo};
 use std::time::Instant;
 use tauri::AppHandle;
@@ -132,6 +133,13 @@ async fn refresh_microsoft_session(
 }
 
 #[tauri::command]
+async fn get_minecraft_versions(
+    include_snapshots: bool,
+) -> Result<Vec<MinecraftVersionInfo>, String> {
+    list_minecraft_versions(include_snapshots).await
+}
+
+#[tauri::command]
 async fn check_updates() -> Result<UpdateCheckResult, String> {
     check_github_updates().await
 }
@@ -181,6 +189,7 @@ pub fn run() {
             start_microsoft_login,
             poll_microsoft_login,
             refresh_microsoft_session,
+            get_minecraft_versions,
             check_updates,
             apply_update,
             set_discord_rpc,

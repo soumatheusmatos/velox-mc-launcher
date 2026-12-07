@@ -35,6 +35,16 @@ struct SearchHit {
 #[derive(Debug, Deserialize)]
 struct VersionEntry {
     files: Vec<VersionFile>,
+    #[serde(default)]
+    dependencies: Vec<VersionDependency>,
+}
+
+#[derive(Debug, Deserialize)]
+struct VersionDependency {
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default)]
+    dependency_type: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -174,12 +184,28 @@ pub async fn ensure_shader_installed(
     })
 }
 
-/// Resolves and downloads a Fabric mod (e.g., sodium, iris, lithium) from Modrinth into the instance mods/ cache.
+/// Resolves and downloads a Fabric mod (plus its required Modrinth dependencies, like fabric-api)
+/// into the instance `mods/` cache.
 pub async fn ensure_mod_installed(
     profile_id: &str,
     slug: &str,
     mc_version: &str,
 ) -> Result<SyncModResult, String> {
+    let (res, req_deps) = download_single_mod(profile_id, slug, mc_version).await?;
+
+    // Auto-install required Modrinth dependencies (e.g., fabric-api, cloth-config, etc.)
+    for dep_id in req_deps {
+        let _ = download_single_mod(profile_id, &dep_id, mc_version).await;
+    }
+
+    Ok(res)
+}
+
+async fn download_single_mod(
+    profile_id: &str,
+    slug_or_id: &str,
+    mc_version: &str,
+) -> Result<(SyncModResult, Vec<String>), String> {
     let mods_dir: PathBuf = app_data_dir()
         .join("instances")
         .join(profile_id)
@@ -187,7 +213,7 @@ pub async fn ensure_mod_installed(
     fs::create_dir_all(&mods_dir).map_err(|e| e.to_string())?;
 
     let client = http_client()?;
-    let url = format!("{}/project/{}/version", MODRINTH_API, slug);
+    let url = format!("{}/project/{}/version", MODRINTH_API, slug_or_id);
     let loaders = "[\"fabric\"]";
     let versions = format!("[\"{}\"]", mc_version);
 
@@ -199,33 +225,51 @@ pub async fn ensure_mod_installed(
         .map_err(|e| e.to_string())?;
 
     let entries: Vec<VersionEntry> = resp.json().await.map_err(|e| e.to_string())?;
-    let primary_file = entries
+    let chosen = entries
         .first()
-        .and_then(|v| v.files.iter().find(|f| f.primary).or(v.files.first()))
-        .ok_or_else(|| format!("Nenhuma versão Fabric {} encontrada para {}", mc_version, slug))?;
+        .ok_or_else(|| {
+            format!(
+                "Nenhuma versão Fabric {} encontrada para {}",
+                mc_version, slug_or_id
+            )
+        })?;
+
+    let primary_file = chosen
+        .files
+        .iter()
+        .find(|f| f.primary)
+        .or(chosen.files.first())
+        .ok_or_else(|| format!("Arquivo ausente para {}", slug_or_id))?;
+
+    let req_deps: Vec<String> = chosen
+        .dependencies
+        .iter()
+        .filter(|d| d.dependency_type == "required")
+        .filter_map(|d| d.project_id.clone())
+        .collect();
 
     let target = mods_dir.join(&primary_file.filename);
-    if target.exists() {
-        return Ok(SyncModResult {
-            slug: slug.into(),
+    let cached = if target.exists() {
+        true
+    } else {
+        let bytes = client
+            .get(&primary_file.url)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .bytes()
+            .await
+            .map_err(|e| e.to_string())?;
+        fs::write(&target, &bytes).map_err(|e| e.to_string())?;
+        false
+    };
+
+    Ok((
+        SyncModResult {
+            slug: slug_or_id.into(),
             filename: primary_file.filename.clone(),
-            cached: true,
-        });
-    }
-
-    let bytes = client
-        .get(&primary_file.url)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .bytes()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    fs::write(&target, &bytes).map_err(|e| e.to_string())?;
-    Ok(SyncModResult {
-        slug: slug.into(),
-        filename: primary_file.filename.clone(),
-        cached: false,
-    })
+            cached,
+        },
+        req_deps,
+    ))
 }
