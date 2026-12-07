@@ -45,6 +45,9 @@ export interface SkinEntry {
 export interface StartupCache {
   activeProfileId: string;
   javaPath: string | null;
+  azureClientId: string;
+  accountName: string | null;
+  accountUuid: string | null;
   closeOnLaunch: boolean;
   prewarmManifestCache: boolean;
   profiles: LauncherProfile[];
@@ -85,12 +88,42 @@ export interface LaunchPreparationReport {
   message: string;
 }
 
+export interface DeviceCodeStart {
+  userCode: string;
+  deviceCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
+  message: string;
+}
+
+export interface OfficialAccount {
+  username: string;
+  uuid: string;
+  accessToken: string;
+}
+
+export interface PollLoginResult {
+  status: "pending" | "authorized" | "error";
+  account: OfficialAccount | null;
+  message: string;
+}
+
+export type ModCategory =
+  | "Todos"
+  | "Motor Gráfico"
+  | "Shaders"
+  | "Performance"
+  | "Interface";
+
 export interface CoreEngineMod {
   slug: string;
   name: string;
+  author: string;
+  downloadsLabel: string;
   role: string;
-  category: "Motor Gráfico" | "Shaders" | "Performance" | "Interface";
-  recommended: boolean;
+  category: Exclude<ModCategory, "Todos">;
+  badgeColor: string;
 }
 
 export interface ToastNotice {

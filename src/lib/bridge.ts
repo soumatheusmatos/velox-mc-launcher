@@ -2,71 +2,91 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   BootstrapPayload,
   CoreEngineMod,
+  DeviceCodeStart,
   LaunchPreparationReport,
   LauncherProfile,
   ModrinthModInfo,
+  PollLoginResult,
   StartupCache,
 } from "../types";
 
-const LOCAL_CACHE_KEY = "velox_launcher_startup_cache_v1";
+const LOCAL_CACHE_KEY = "velox_launcher_startup_cache_v2";
 
 export const CORE_ENGINE_MODS: CoreEngineMod[] = [
   {
     slug: "sodium",
     name: "Sodium",
-    role: "Motor gráfico moderno de altíssimo FPS para OpenGL",
+    author: "jellysquid3",
+    downloadsLabel: "58.4M",
+    role: "Motor gráfico OpenGL de altíssimo FPS que substitui o renderizador vanilla.",
     category: "Motor Gráfico",
-    recommended: true,
+    badgeColor: "#22c55e",
   },
   {
     slug: "iris",
     name: "Iris Shaders",
-    role: "Suporte a shaders com compatibilidade nativa ao Sodium",
+    author: "coderbot",
+    downloadsLabel: "41.2M",
+    role: "Carregador de shaders moderno totalmente compatível com o Sodium.",
     category: "Shaders",
-    recommended: true,
+    badgeColor: "#8b5cf6",
   },
   {
     slug: "lithium",
     name: "Lithium",
-    role: "Otimização de física, IA de mobs e ticks do mundo",
+    author: "jellysquid3",
+    downloadsLabel: "36.8M",
+    role: "Otimiza física, IA de mobs e ticks do servidor/mundo sem alterar mecânicas.",
     category: "Performance",
-    recommended: true,
+    badgeColor: "#f59e0b",
   },
   {
     slug: "ferrite-core",
     name: "FerriteCore",
-    role: "Redução drástica do consumo de memória RAM",
+    author: "malte0811",
+    downloadsLabel: "29.1M",
+    role: "Reduz significativamente o uso de memória RAM durante o jogo.",
     category: "Performance",
-    recommended: true,
+    badgeColor: "#ef4444",
   },
   {
     slug: "immediatelyfast",
     name: "ImmediatelyFast",
-    role: "Aceleração de entidades, partículas e renderização de HUD",
+    author: "RK_01",
+    downloadsLabel: "18.5M",
+    role: "Acelera renderização de entidades, partículas, textos e elementos de HUD.",
     category: "Motor Gráfico",
-    recommended: true,
+    badgeColor: "#38bdf8",
   },
   {
     slug: "entityculling",
     name: "Entity Culling",
-    role: "Ignora renderização de entidades e blocos fora da visão",
+    author: "tr7zw",
+    downloadsLabel: "31.9M",
+    role: "Evita renderizar mobs e blocos ocultos atrás de paredes.",
     category: "Performance",
-    recommended: true,
+    badgeColor: "#10b981",
   },
   {
     slug: "modmenu",
     name: "Mod Menu",
-    role: "Painel rápido de configuração dos módulos dentro do jogo",
+    author: "Prospector",
+    downloadsLabel: "33.7M",
+    role: "Tela rápida de ajustes de todos os módulos dentro do jogo.",
     category: "Interface",
-    recommended: false,
+    badgeColor: "#6d5bff",
   },
 ];
 
 export const SHADER_PRESETS = [
-  { id: "none", label: "Desativado (FPS Máximo)" },
-  { id: "ComplementaryReimagined_r5.4.zip", label: "Complementary Reimagined (Iris)" },
-  { id: "MakeUp-UltraFast-9.1.zip", label: "MakeUp Ultra Fast (Leve)" },
-  { id: "BSL_v8.4.zip", label: "BSL Shaders (Cinematográfico)" },
+  { id: "none", label: "Desativado (FPS Máximo)", tag: "Off" },
+  {
+    id: "ComplementaryReimagined_r5.4.zip",
+    label: "Complementary Reimagined",
+    tag: "Equilibrado",
+  },
+  { id: "MakeUp-UltraFast-9.1.zip", label: "MakeUp Ultra Fast", tag: "Leve" },
+  { id: "BSL_v8.4.zip", label: "BSL Shaders", tag: "Visual" },
 ];
 
 export function isTauriRuntime(): boolean {
@@ -76,13 +96,17 @@ export function isTauriRuntime(): boolean {
 export function getDefaultCache(): StartupCache {
   return {
     activeProfileId: "velox-1.21.4",
-    javaPath: "C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
+    javaPath:
+      "C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
+    azureClientId: "",
+    accountName: null,
+    accountUuid: null,
     closeOnLaunch: false,
     prewarmManifestCache: true,
     profiles: [
       {
         id: "velox-1.21.4",
-        name: "Velox Engine 1.21.4",
+        name: "Velox 1.21.4",
         mcVersion: "1.21.4",
         loader: "fabric",
         loaderVersion: "0.16.10",
@@ -134,7 +158,7 @@ export function getDefaultCache(): StartupCache {
           x: 82,
           y: 74,
           scale: 1.0,
-          accentColor: "#38bdf8",
+          accentColor: "#6d5bff",
         },
         {
           id: "fps",
@@ -143,7 +167,7 @@ export function getDefaultCache(): StartupCache {
           x: 4,
           y: 6,
           scale: 1.0,
-          accentColor: "#34d399",
+          accentColor: "#22c55e",
         },
         {
           id: "cps",
@@ -152,7 +176,7 @@ export function getDefaultCache(): StartupCache {
           x: 4,
           y: 18,
           scale: 1.0,
-          accentColor: "#38bdf8",
+          accentColor: "#6d5bff",
         },
         {
           id: "coords",
@@ -194,12 +218,12 @@ export function getDefaultCache(): StartupCache {
     },
     skins: [
       {
-        id: "velox-cyber",
-        name: "Velox Cyber",
+        id: "velox-amethyst",
+        name: "Velox Amethyst",
         variant: "slim",
         textureDataUrl: null,
-        headColor: "#1e293b",
-        accentColor: "#38bdf8",
+        headColor: "#1b1c29",
+        accentColor: "#7c6bff",
         active: true,
       },
       {
@@ -207,8 +231,8 @@ export function getDefaultCache(): StartupCache {
         name: "Emerald Knight",
         variant: "classic",
         textureDataUrl: null,
-        headColor: "#064e3b",
-        accentColor: "#34d399",
+        headColor: "#0f2922",
+        accentColor: "#22c55e",
         active: false,
       },
       {
@@ -216,8 +240,8 @@ export function getDefaultCache(): StartupCache {
         name: "Obsidian PvP",
         variant: "slim",
         textureDataUrl: null,
-        headColor: "#18181b",
-        accentColor: "#a78bfa",
+        headColor: "#18181f",
+        accentColor: "#c084fc",
         active: false,
       },
     ],
@@ -227,17 +251,24 @@ export function getDefaultCache(): StartupCache {
 export async function bootstrapLauncher(): Promise<BootstrapPayload> {
   const start = performance.now();
   if (isTauriRuntime()) {
-    return invoke<BootstrapPayload>("bootstrap_launcher");
+    const res = await invoke<BootstrapPayload>("bootstrap_launcher");
+    return {
+      ...res,
+      state: {
+        ...getDefaultCache(),
+        ...res.state,
+      },
+    };
   }
 
   let state = getDefaultCache();
   try {
     const raw = localStorage.getItem(LOCAL_CACHE_KEY);
     if (raw) {
-      state = JSON.parse(raw) as StartupCache;
+      state = { ...state, ...(JSON.parse(raw) as Partial<StartupCache>) };
     }
   } catch {
-    // fallback to defaults
+    // fallback
   }
 
   return {
@@ -271,6 +302,42 @@ export async function warmCacheBackground(): Promise<void> {
   }
 }
 
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("open_url", { url });
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export async function startMicrosoftLogin(
+  clientId: string
+): Promise<DeviceCodeStart> {
+  if (isTauriRuntime()) {
+    return invoke<DeviceCodeStart>("start_microsoft_login", { clientId });
+  }
+  throw new Error(
+    "O login Microsoft Device Code roda no aplicativo desktop Tauri (.exe) para evitar bloqueio CORS do navegador."
+  );
+}
+
+export async function pollMicrosoftLogin(
+  clientId: string,
+  deviceCode: string
+): Promise<PollLoginResult> {
+  if (isTauriRuntime()) {
+    return invoke<PollLoginResult>("poll_microsoft_login", {
+      clientId,
+      deviceCode,
+    });
+  }
+  return {
+    status: "error",
+    account: null,
+    message: "Execute no app desktop Velox MC (.exe).",
+  };
+}
+
 export async function searchModrinthMods(
   query: string,
   mcVersion: string,
@@ -291,7 +358,7 @@ export async function searchModrinthMods(
       ...(projectType === "mod" ? [["categories:fabric"]] : []),
     ])
   );
-  const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(query)}&facets=${facets}&limit=10`;
+  const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(query)}&facets=${facets}&limit=12`;
   const resp = await fetch(url);
   if (!resp.ok) {
     throw new Error("Falha ao consultar Modrinth");
@@ -328,7 +395,7 @@ export async function prepareFastLaunch(
   }
 
   const start = performance.now();
-  await new Promise((r) => setTimeout(r, 240));
+  await new Promise((r) => setTimeout(r, 180));
   const elapsedMs = Math.round(performance.now() - start);
   const minMb = Math.max(1024, Math.floor(profile.memoryMb / 2));
 
@@ -349,6 +416,6 @@ export async function prepareFastLaunch(
     requiresMicrosoftAuth: !hasOfficialToken,
     message: hasOfficialToken
       ? `Engine pronta em ${elapsedMs} ms (${profile.enabledMods.length} módulos em cache).`
-      : `Engine preparada em ${elapsedMs} ms (${profile.enabledMods.length} módulos prontos). Conecte sua conta oficial Microsoft para iniciar o jogo.`,
+      : `Engine preparada em ${elapsedMs} ms (${profile.enabledMods.length} módulos prontos). Conecte sua conta Microsoft oficial para iniciar o jogo.`,
   };
 }

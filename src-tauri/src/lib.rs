@@ -1,8 +1,13 @@
+mod auth;
 mod cache;
 mod java;
 mod launcher;
 mod modrinth;
 
+use auth::{
+    open_external_url, poll_device_code_login, start_device_code_flow, DeviceCodeStart,
+    PollLoginResult,
+};
 use cache::{load_startup_cache, save_startup_cache, StartupCache};
 use java::{detect_java_installations, JavaInstallation};
 use launcher::{prepare_fast_launch, warm_mojang_manifest_cache, LaunchPreparationReport};
@@ -57,6 +62,24 @@ async fn prepare_launch(
     prepare_fast_launch(profile, has_official_token).await
 }
 
+#[tauri::command]
+async fn start_microsoft_login(client_id: String) -> Result<DeviceCodeStart, String> {
+    start_device_code_flow(&client_id).await
+}
+
+#[tauri::command]
+async fn poll_microsoft_login(
+    client_id: String,
+    device_code: String,
+) -> Result<PollLoginResult, String> {
+    poll_device_code_login(&client_id, &device_code).await
+}
+
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    open_external_url(&url)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -65,8 +88,11 @@ pub fn run() {
             persist_launcher_state,
             warm_cache_background,
             search_mods,
-            prepare_launch
+            prepare_launch,
+            start_microsoft_login,
+            poll_microsoft_login,
+            open_url
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Velox Launcher");
+        .expect("error while running Velox MC");
 }

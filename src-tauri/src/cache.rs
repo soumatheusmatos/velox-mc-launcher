@@ -59,6 +59,12 @@ pub struct SkinEntry {
 pub struct StartupCache {
     pub active_profile_id: String,
     pub java_path: Option<String>,
+    #[serde(default)]
+    pub azure_client_id: String,
+    #[serde(default)]
+    pub account_name: Option<String>,
+    #[serde(default)]
+    pub account_uuid: Option<String>,
     pub close_on_launch: bool,
     pub prewarm_manifest_cache: bool,
     pub profiles: Vec<LauncherProfile>,
@@ -92,6 +98,9 @@ pub fn default_startup_cache(detected_java: Option<String>) -> StartupCache {
     StartupCache {
         active_profile_id: "velox-1.21.4".into(),
         java_path: detected_java,
+        azure_client_id: String::new(),
+        account_name: None,
+        account_uuid: None,
         close_on_launch: false,
         prewarm_manifest_cache: true,
         profiles: vec![

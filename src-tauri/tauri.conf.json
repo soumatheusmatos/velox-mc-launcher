@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Velox Launcher",
-  "version": "0.1.0",
+  "productName": "Velox MC",
+  "version": "0.2.0",
   "identifier": "com.velox.mclauncher",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,14 +12,14 @@
   "app": {
     "windows": [
       {
-        "title": "Velox Launcher",
-        "width": 1220,
-        "height": 760,
+        "title": "Velox MC",
+        "width": 1240,
+        "height": 780,
         "minWidth": 1024,
         "minHeight": 660,
         "resizable": true,
         "decorations": true,
-        "backgroundColor": "#0b0d13",
+        "backgroundColor": "#0e0f14",
         "center": true
       }
     ],

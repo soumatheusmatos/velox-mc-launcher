@@ -7,25 +7,29 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+    scrollbar-color: #2a2c3b transparent;
   }
 
   body {
     font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-    background-color: #090b10;
-    color: #f4f4f5;
+    background-color: #0e0f14;
+    color: #f3f4f6;
   }
 }
 
-.velox-glass {
-  background: linear-gradient(180deg, rgba(22, 26, 38, 0.86) 0%, rgba(13, 16, 24, 0.92) 100%);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+.vx-surface {
+  background-color: #161720;
+  border: 1px solid #232533;
 }
 
-.velox-hero-bg {
+.vx-surface-soft {
+  background-color: #13141b;
+  border: 1px solid #202230;
+}
+
+.vx-hero {
   background:
-    radial-gradient(65% 85% at 78% 22%, rgba(56, 189, 248, 0.22), transparent 65%),
-    radial-gradient(50% 65% at 15% 85%, rgba(52, 211, 153, 0.14), transparent 65%),
-    linear-gradient(135deg, #0d1220 0%, #090b10 55%, #0c1322 100%);
+    linear-gradient(90deg, #13141b 0%, #13141b 48%, rgba(19, 20, 27, 0.72) 74%, rgba(19, 20, 27, 0.35) 100%),
+    linear-gradient(180deg, #1a1830 0%, #13141b 100%);
+  border: 1px solid #232533;
 }

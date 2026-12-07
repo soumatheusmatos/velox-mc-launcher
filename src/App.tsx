@@ -1,60 +1,112 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
+  Box,
   Check,
-  Cpu,
+  ChevronDown,
   Download,
-  Gamepad2,
+  Home,
   Keyboard,
   Layers,
-  Play,
+  LogOut,
+  Puzzle,
   RefreshCw,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
+  Swords,
   Upload,
   User,
-  Zap,
 } from "lucide-react";
 import {
   bootstrapLauncher,
   CORE_ENGINE_MODS,
   getDefaultCache,
-  isTauriRuntime,
   persistLauncherState,
   prepareFastLaunch,
   searchModrinthMods,
   SHADER_PRESETS,
   warmCacheBackground,
 } from "./lib/bridge";
+import { AuthModal, MicrosoftMark } from "./components/AuthModal";
 import { SkinPreview } from "./components/SkinPreview";
 import { HudPreview } from "./components/HudPreview";
 import type {
   JavaInstallation,
   LaunchPreparationReport,
+  ModCategory,
   ModrinthModInfo,
+  OfficialAccount,
   SkinEntry,
   StartupCache,
   ToastNotice,
 } from "./types";
 
-type TabId = "play" | "engine" | "skins" | "hud" | "settings";
+type TabId = "home" | "versions" | "mods" | "skins" | "hud" | "settings";
+type ModSubTab = "core" | "browse" | "shaders";
+
+const CATEGORIES: ModCategory[] = [
+  "Todos",
+  "Motor Gráfico",
+  "Shaders",
+  "Performance",
+  "Interface",
+];
+
+const ENGINE_NEWS = [
+  {
+    id: "v2",
+    tag: "Atualização",
+    tagColor: "bg-[#6d5bff] text-white",
+    date: "Hoje",
+    title: "Velox MC v0.2 — Novo Layout & Login Microsoft",
+    summary:
+      "Interface reformulada com visual fosco limpo, biblioteca de mods estilo explorer e fluxo OAuth Device Code.",
+    accent: "#6d5bff",
+  },
+  {
+    id: "engine",
+    tag: "Engine",
+    tagColor: "bg-emerald-600 text-white",
+    date: "1.21.4",
+    title: "Sodium + Iris + Lithium sincronizados em paralelo",
+    summary:
+      "Núcleo otimizado sem modpack pesado, pronto para shaders e alto FPS com Java 21 Generational ZGC.",
+    accent: "#22c55e",
+  },
+  {
+    id: "hud",
+    tag: "Client",
+    tagColor: "bg-zinc-700 text-zinc-100",
+    date: "HUD",
+    title: "Configuração unificada de Keystrokes & Menu Próprio",
+    summary:
+      "Todas as alterações de HUD e teclas são salvas instantaneamente em config/velox-client.json.",
+    accent: "#a855f7",
+  },
+];
 
 export default function App() {
-  const [tab, setTab] = useState<TabId>("play");
+  const [tab, setTab] = useState<TabId>("home");
   const [state, setState] = useState<StartupCache>(() => getDefaultCache());
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
   const [coldStartMs, setColdStartMs] = useState<number>(1);
   const [launching, setLaunching] = useState(false);
-  const [launchReport, setLaunchReport] = useState<LaunchPreparationReport | null>(null);
-  const [accountName, setAccountName] = useState<string | null>(null);
+  const [launchReport, setLaunchReport] =
+    useState<LaunchPreparationReport | null>(null);
+  const [versionMenuOpen, setVersionMenuOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  // Modrinth search state
+  // Mods & Explorer state (Image 4 layout)
+  const [modSubTab, setModSubTab] = useState<ModSubTab>("core");
+  const [selectedCategory, setSelectedCategory] = useState<ModCategory>("Todos");
+  const [topSearch, setTopSearch] = useState("");
   const [modQuery, setModQuery] = useState("");
   const [modResults, setModResults] = useState<ModrinthModInfo[]>([]);
   const [searchingMods, setSearchingMods] = useState(false);
 
-  // Minimal notifications
+  // Minimal toast notifications
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const toastIdRef = useRef(1);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -64,10 +116,9 @@ export default function App() {
     setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
+    }, 3000);
   };
 
-  // Instant cold-start boot from local cache; manifest refresh happens asynchronously in background
   useEffect(() => {
     let active = true;
     bootstrapLauncher().then((payload) => {
@@ -104,19 +155,35 @@ export default function App() {
     [state.skins]
   );
 
+  const filteredCoreMods = useMemo(() => {
+    const q = modQuery.trim().toLowerCase();
+    return CORE_ENGINE_MODS.filter((m) => {
+      const catOk =
+        selectedCategory === "Todos" || m.category === selectedCategory;
+      const textOk =
+        !q ||
+        m.name.toLowerCase().includes(q) ||
+        m.role.toLowerCase().includes(q) ||
+        m.slug.toLowerCase().includes(q);
+      return catOk && textOk;
+    });
+  }, [selectedCategory, modQuery]);
+
   const toggleMod = (slug: string) => {
     updateState((prev) => ({
       ...prev,
       profiles: prev.profiles.map((p) => {
         if (p.id !== activeProfile.id) return p;
         const exists = p.enabledMods.includes(slug);
-        const enabledMods = exists
-          ? p.enabledMods.filter((m) => m !== slug)
-          : [...p.enabledMods, slug];
-        return { ...p, enabledMods };
+        return {
+          ...p,
+          enabledMods: exists
+            ? p.enabledMods.filter((m) => m !== slug)
+            : [...p.enabledMods, slug],
+        };
       }),
     }));
-    notify(`Módulo "${slug}" atualizado no perfil.`, "info");
+    notify(`Módulo "${slug}" atualizado.`, "info");
   };
 
   const handleShaderChange = (shaderId: string) => {
@@ -124,7 +191,8 @@ export default function App() {
       ...prev,
       profiles: prev.profiles.map((p) => {
         if (p.id !== activeProfile.id) return p;
-        const needsIris = shaderId !== "none" && !p.enabledMods.includes("iris");
+        const needsIris =
+          shaderId !== "none" && !p.enabledMods.includes("iris");
         return {
           ...p,
           activeShader: shaderId === "none" ? null : shaderId,
@@ -134,8 +202,8 @@ export default function App() {
     }));
     notify(
       shaderId === "none"
-        ? "Shaders desativados para FPS máximo."
-        : "Shader selecionado (Iris habilitado automaticamente).",
+        ? "Shaders desativados."
+        : "Shader aplicado (Iris ativo).",
       "success"
     );
   };
@@ -144,9 +212,15 @@ export default function App() {
     if (launching) return;
     setLaunching(true);
     try {
-      const report = await prepareFastLaunch(activeProfile, Boolean(accountName));
+      const report = await prepareFastLaunch(
+        activeProfile,
+        Boolean(state.accountName)
+      );
       setLaunchReport(report);
       notify(report.message, report.requiresMicrosoftAuth ? "warn" : "success");
+      if (report.requiresMicrosoftAuth) {
+        setAuthModalOpen(true);
+      }
     } catch (err) {
       notify(
         err instanceof Error ? err.message : "Erro ao preparar inicialização.",
@@ -157,22 +231,45 @@ export default function App() {
     }
   };
 
-  const handleSearchMods = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!modQuery.trim()) return;
+  const runModrinthSearch = async (queryText: string) => {
+    const q = queryText.trim();
+    if (!q) return;
+    setModSubTab("browse");
     setSearchingMods(true);
     try {
-      const hits = await searchModrinthMods(
-        modQuery.trim(),
-        activeProfile.mcVersion,
-        "mod"
-      );
+      const hits = await searchModrinthMods(q, activeProfile.mcVersion, "mod");
       setModResults(hits);
     } catch {
-      notify("Não foi possível consultar a API do Modrinth agora.", "warn");
+      notify("Falha ao consultar a API do Modrinth.", "warn");
     } finally {
       setSearchingMods(false);
     }
+  };
+
+  const handleTopSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!topSearch.trim()) return;
+    setModQuery(topSearch);
+    setTab("mods");
+    void runModrinthSearch(topSearch);
+  };
+
+  const handleAuthorized = (account: OfficialAccount) => {
+    updateState((prev) => ({
+      ...prev,
+      accountName: account.username,
+      accountUuid: account.uuid,
+    }));
+    notify(`Conectado como ${account.username}.`, "success");
+  };
+
+  const handleDisconnect = () => {
+    updateState((prev) => ({
+      ...prev,
+      accountName: null,
+      accountUuid: null,
+    }));
+    notify("Conta Microsoft desconectada.", "info");
   };
 
   const selectSkin = (skinId: string) => {
@@ -180,7 +277,7 @@ export default function App() {
       ...prev,
       skins: prev.skins.map((s) => ({ ...s, active: s.id === skinId })),
     }));
-    notify("Skin selecionada no menu.", "success");
+    notify("Skin selecionada.", "success");
   };
 
   const toggleSkinVariant = (skinId: string) => {
@@ -197,7 +294,7 @@ export default function App() {
   const handleSkinUpload = (file: File | undefined) => {
     if (!file) return;
     if (!file.type.includes("png")) {
-      notify("Envie uma textura de skin em formato PNG (64x64).", "warn");
+      notify("Envie uma textura PNG (64×64).", "warn");
       return;
     }
     const reader = new FileReader();
@@ -209,18 +306,15 @@ export default function App() {
         name: file.name.replace(/\.png$/i, ""),
         variant: "slim",
         textureDataUrl: dataUrl,
-        headColor: "#1e293b",
-        accentColor: "#38bdf8",
+        headColor: "#1b1c29",
+        accentColor: "#6d5bff",
         active: true,
       };
       updateState((prev) => ({
         ...prev,
-        skins: [
-          newSkin,
-          ...prev.skins.map((s) => ({ ...s, active: false })),
-        ],
+        skins: [newSkin, ...prev.skins.map((s) => ({ ...s, active: false }))],
       }));
-      notify(`Skin "${newSkin.name}" carregada no launcher.`, "success");
+      notify(`Skin "${newSkin.name}" adicionada.`, "success");
     };
     reader.readAsDataURL(file);
   };
@@ -237,52 +331,46 @@ export default function App() {
     }));
   };
 
-  const navItems: Array<{ id: TabId; label: string; icon: typeof Gamepad2 }> = [
-    { id: "play", label: "Jogar", icon: Gamepad2 },
-    { id: "engine", label: "Engine & Mods", icon: Layers },
+  const navItems: Array<{ id: TabId; label: string; icon: typeof Home }> = [
+    { id: "home", label: "Início", icon: Home },
+    { id: "versions", label: "Versões", icon: Layers },
+    { id: "mods", label: "Mods & Shaders", icon: Puzzle },
     { id: "skins", label: "Skins", icon: User },
     { id: "hud", label: "Client & HUD", icon: Keyboard },
     { id: "settings", label: "Configurações", icon: Settings },
   ];
 
+  const activeHudCount = state.hud.modules.filter((m) => m.enabled).length;
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#090b10] text-zinc-100">
-      {/* Sidebar */}
-      <aside className="flex w-64 shrink-0 flex-col justify-between border-r border-white/8 bg-[#0c1018] p-4">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#0e0f14] text-zinc-100">
+      {/* Left Navigation Sidebar (PulseVisuals matte style) */}
+      <aside className="flex w-56 shrink-0 flex-col justify-between border-r border-[#1e202c] bg-[#111218] px-3.5 py-4">
         <div className="space-y-6">
-          {/* Brand */}
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-emerald-400 text-slate-950 shadow-lg shadow-sky-500/20">
-                <Zap className="h-5 w-5 fill-slate-950" />
-              </div>
-              <div>
-                <h1 className="text-sm font-bold tracking-wide text-white">
-                  VELOX CLIENT
-                </h1>
-                <p className="text-[11px] text-zinc-400">
-                  {isTauriRuntime() ? "Tauri Native" : "Tauri Preview"} · {coldStartMs} ms
-                </p>
-              </div>
-            </div>
+          {/* Brand mark */}
+          <div className="flex items-center gap-2.5 px-2">
+            <Activity className="h-5 w-5 text-[#7c6bff]" />
+            <span className="text-[15px] font-bold tracking-tight text-white">
+              Velox MC
+            </span>
           </div>
 
-          {/* Navigation */}
+          {/* Nav items */}
           <nav className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const isActive = tab === item.id;
+              const active = tab === item.id;
               return (
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition cursor-pointer ${
-                    isActive
-                      ? "bg-sky-500/15 text-sky-300 border border-sky-400/25"
-                      : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100 border border-transparent"
+                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition cursor-pointer ${
+                    active
+                      ? "bg-[#6d5bff] text-white shadow-sm"
+                      : "text-zinc-400 hover:bg-[#191a24] hover:text-zinc-100"
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-4 w-4 shrink-0" />
                   {item.label}
                 </button>
               );
@@ -290,640 +378,1128 @@ export default function App() {
           </nav>
         </div>
 
-        {/* Account Card (Official Microsoft Auth only) */}
-        <div className="space-y-3">
-          <div className="velox-glass rounded-xl p-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-xs font-bold"
-                  style={{ backgroundColor: activeSkin.headColor, color: activeSkin.accentColor }}
-                >
-                  {accountName ? accountName.slice(0, 2).toUpperCase() : "MS"}
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-white">
-                    {accountName ?? "Conta Microsoft"}
-                  </p>
-                  <p className="flex items-center gap-1 text-[10px] text-emerald-400">
-                    <ShieldCheck className="h-3 w-3" />
-                    {accountName ? "Original conectada" : "Autenticação oficial"}
-                  </p>
-                </div>
+        {/* Bottom Profile Dock (PulseVisuals inspired) */}
+        <div className="space-y-2.5">
+          <div className="rounded-xl border border-[#222432] bg-[#161720] p-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#2b2d3e] text-xs font-bold"
+                style={{
+                  backgroundColor: activeSkin.headColor,
+                  color: activeSkin.accentColor,
+                }}
+              >
+                {state.accountName
+                  ? state.accountName.slice(0, 2).toUpperCase()
+                  : "VX"}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-white">
+                  {state.accountName ?? "Sem conta"}
+                </p>
+                <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      state.accountName ? "bg-emerald-500" : "bg-zinc-500"
+                    }`}
+                  />
+                  {state.accountName ? "Microsoft Oficial" : "Desconectado"}
+                </span>
               </div>
             </div>
-            <button
-              onClick={() => {
-                if (accountName) {
-                  setAccountName(null);
-                  notify("Sessão Microsoft desconectada.", "info");
-                } else {
-                  setTab("settings");
-                  notify(
-                    "Configure seu Azure App ID nas Configurações para login OAuth oficial da Microsoft.",
-                    "info"
-                  );
-                }
-              }}
-              className="mt-2.5 w-full rounded-lg bg-white/6 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/12 transition cursor-pointer"
-            >
-              {accountName ? "Desconectar" : "Conectar Microsoft"}
-            </button>
+
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <button
+                onClick={() => setAuthModalOpen(true)}
+                className="flex-1 rounded-lg bg-[#202230] py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-[#2a2d3e] transition cursor-pointer"
+              >
+                {state.accountName ? "Trocar" : "Conectar"}
+              </button>
+              {state.accountName && (
+                <button
+                  onClick={handleDisconnect}
+                  title="Sair"
+                  className="rounded-lg bg-[#202230] p-1.5 text-zinc-400 hover:bg-[#2a2d3e] hover:text-white transition cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
+
+          <p className="px-1 text-[10px] text-zinc-600">
+            Velox MC v0.2 · Boot {coldStartMs} ms
+          </p>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="relative flex-1 overflow-y-auto velox-hero-bg p-6">
-        {tab === "play" && (
-          <div className="mx-auto flex max-w-5xl flex-col gap-6">
-            {/* Hero Banner */}
-            <section className="velox-glass relative overflow-hidden rounded-2xl p-6">
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_220px] items-center">
-                <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-sky-400/25 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Otimizado de fábrica · Sodium + Iris + Java 21 ZGC
-                  </div>
+      {/* Main Column */}
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {/* Top Utility Header (PulseVisuals + Rage Craft clean strip) */}
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#1e202c] bg-[#111218] px-6">
+          <p className="text-xs font-medium text-zinc-400">
+            Bem-vindo de volta,{" "}
+            <span className="text-zinc-100 font-semibold">
+              {state.accountName ?? "Jogador"}
+            </span>
+          </p>
 
+          <div className="flex items-center gap-3">
+            <form onSubmit={handleTopSearchSubmit} className="relative w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                value={topSearch}
+                onChange={(e) => setTopSearch(e.target.value)}
+                placeholder="Buscar mods no Modrinth..."
+                className="w-full rounded-lg border border-[#232533] bg-[#161720] py-1.5 pl-8 pr-3 text-xs text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-[#6d5bff]"
+              />
+            </form>
+
+            <button
+              onClick={() => setAuthModalOpen(true)}
+              className="flex items-center gap-2 rounded-lg border border-[#232533] bg-[#161720] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-[#34374c] transition cursor-pointer"
+            >
+              <MicrosoftMark />
+              <span>{state.accountName ?? "Entrar"}</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Scrollable Workspace */}
+        <main className="flex-1 overflow-y-auto bg-[#0e0f14] p-6">
+          {tab === "home" && (
+            <div className="mx-auto flex max-w-[1060px] flex-col gap-5">
+              {/* Hero Card (PulseVisuals inspired) */}
+              <section className="vx-hero relative overflow-hidden rounded-2xl px-7 py-7">
+                {/* Crisp geometric voxel artwork on right */}
+                <VoxelBackdrop />
+
+                <div className="relative z-10 max-w-xl space-y-4">
                   <div>
-                    <h2 className="text-3xl font-extrabold tracking-tight text-white">
-                      {activeProfile.name}
-                    </h2>
-                    <p className="mt-1 text-sm text-zinc-400">
-                      Minecraft {activeProfile.mcVersion} · Fabric {activeProfile.loaderVersion} ·{" "}
-                      {activeProfile.enabledMods.length} otimizações ativas · Menu & HUD próprios
+                    <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white">
+                      Bem-vindo ao{" "}
+                      <span className="text-[#7c6bff]">Velox MC</span>
+                    </h1>
+                    <p className="mt-1 text-xs text-zinc-400">
+                      Motor gráfico otimizado com Sodium + Iris, abertura
+                      instantânea e HUD própria.
                     </p>
                   </div>
 
-                  {/* Quick Profile Switcher */}
-                  <div className="flex flex-wrap gap-2">
-                    {state.profiles.map((profile) => {
-                      const selected = profile.id === activeProfile.id;
-                      return (
-                        <button
-                          key={profile.id}
-                          onClick={() =>
-                            updateState((prev) => ({ ...prev, activeProfileId: profile.id }))
-                          }
-                          className={`rounded-xl px-3.5 py-2 text-left text-xs transition cursor-pointer border ${
-                            selected
-                              ? "border-sky-400/40 bg-sky-500/15 text-white"
-                              : "border-white/8 bg-white/4 text-zinc-400 hover:bg-white/8"
-                          }`}
-                        >
-                          <div className="font-semibold">{profile.mcVersion}</div>
-                          <div className="text-[11px] opacity-80">{profile.name}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Launch Bar */}
-                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                  {/* Primary Action Row: Solid Play + Version Dropdown */}
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
                       onClick={handleLaunch}
                       disabled={launching}
-                      className="flex items-center gap-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-sky-400 px-8 py-3.5 text-sm font-extrabold tracking-wide text-slate-950 shadow-lg shadow-emerald-500/20 hover:brightness-110 active:scale-[0.99] transition disabled:opacity-60 cursor-pointer"
+                      className="flex items-center gap-2 rounded-xl bg-[#6d5bff] px-7 py-3 text-sm font-semibold text-white hover:bg-[#7d6cff] active:scale-[0.99] transition cursor-pointer disabled:opacity-60"
                     >
                       {launching ? (
                         <RefreshCw className="h-4 w-4 animate-spin" />
                       ) : (
-                        <Play className="h-4 w-4 fill-slate-950" />
+                        <Swords className="h-4 w-4" />
                       )}
-                      {launching ? "PREPARANDO ENGINE..." : "JOGAR AGORA"}
+                      {launching ? "Preparando..." : "Jogar"}
                     </button>
 
-                    <div className="rounded-xl border border-white/10 bg-black/30 px-3.5 py-2 text-xs text-zinc-300">
-                      <span className="text-zinc-500">RAM:</span> {activeProfile.memoryMb / 1024} GB ·{" "}
-                      <span className="text-zinc-500">Shaders:</span>{" "}
-                      {activeProfile.activeShader ? "Iris Ativo" : "Off"}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Live Skin Preview right in the Home menu */}
-                <div className="flex flex-col items-center rounded-xl border border-white/8 bg-black/25 p-3">
-                  <SkinPreview skin={activeSkin} compact />
-                  <p className="mt-1 text-xs font-semibold text-white">{activeSkin.name}</p>
-                  <button
-                    onClick={() => setTab("skins")}
-                    className="mt-1 text-[11px] text-sky-300 hover:underline cursor-pointer"
-                  >
-                    Trocar skin no menu
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {/* Launch Pipeline Report */}
-            {launchReport && (
-              <section className="velox-glass rounded-2xl p-4 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-emerald-300">{launchReport.message}</span>
-                  <span className="rounded-full bg-white/8 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
-                    {launchReport.loader} · {launchReport.elapsedMs} ms
-                  </span>
-                </div>
-                <div className="mt-2.5 overflow-x-auto rounded-lg bg-black/40 p-2.5 font-mono text-[11px] text-sky-200">
-                  JVM: {launchReport.jvmArgs.join(" ")}
-                </div>
-              </section>
-            )}
-
-            {/* Quick Status Grid */}
-            <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="velox-glass rounded-2xl p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-sky-300">
-                  <Zap className="h-4 w-4" /> Motor Gráfico Pronto
-                </div>
-                <p className="mt-2 text-sm font-bold text-white">Sodium + Iris + Lithium</p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Núcleo enxuto sincronizado via Modrinth sem peso de modpacks inchados.
-                </p>
-              </div>
-
-              <div className="velox-glass rounded-2xl p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
-                  <Keyboard className="h-4 w-4" /> Client & Menu Próprio
-                </div>
-                <p className="mt-2 text-sm font-bold text-white">
-                  {state.hud.modules.filter((m) => m.enabled).length} módulos HUD ativos
-                </p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Keystrokes, FPS, CPS, Coordenadas, Zoom e menu custom sincronizados em JSON.
-                </p>
-              </div>
-
-              <div className="velox-glass rounded-2xl p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
-                  <Cpu className="h-4 w-4" /> Inicialização Instantânea
-                </div>
-                <p className="mt-2 text-sm font-bold text-white">
-                  Boot local em {coldStartMs} ms
-                </p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Perfis e manifestos em cache local sem travar a abertura da janela.
-                </p>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {tab === "engine" && (
-          <div className="mx-auto flex max-w-5xl flex-col gap-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-2xl font-bold text-white">Engine de Performance & Shaders</h2>
-                <p className="text-sm text-zinc-400">
-                  Núcleo já pré-configurado para Minecraft {activeProfile.mcVersion} (Fabric).
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-400">Shader Iris:</span>
-                <select
-                  value={activeProfile.activeShader ?? "none"}
-                  onChange={(e) => handleShaderChange(e.target.value)}
-                  className="rounded-xl border border-white/10 bg-[#111623] px-3 py-2 text-xs text-zinc-100 outline-none"
-                >
-                  {SHADER_PRESETS.map((sh) => (
-                    <option key={sh.id} value={sh.id}>
-                      {sh.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Core Engine Mods */}
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {CORE_ENGINE_MODS.map((mod) => {
-                const enabled = activeProfile.enabledMods.includes(mod.slug);
-                return (
-                  <div
-                    key={mod.slug}
-                    className="velox-glass flex items-center justify-between rounded-xl p-4"
-                  >
-                    <div className="pr-3">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-white">{mod.name}</span>
-                        <span className="rounded-md bg-white/8 px-2 py-0.5 text-[10px] text-sky-300">
-                          {mod.category}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-zinc-400">{mod.role}</p>
-                    </div>
-                    <button
-                      onClick={() => toggleMod(mod.slug)}
-                      className={`h-7 w-12 shrink-0 rounded-full p-1 transition cursor-pointer ${
-                        enabled ? "bg-emerald-400" : "bg-zinc-700"
-                      }`}
-                      aria-label={`Alternar ${mod.name}`}
-                    >
-                      <div
-                        className={`h-5 w-5 rounded-full bg-slate-950 transition ${
-                          enabled ? "translate-x-5" : "translate-x-0"
-                        }`}
-                      />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Live Modrinth Search */}
-            <div className="velox-glass rounded-2xl p-5 space-y-4">
-              <div>
-                <h3 className="text-sm font-bold text-white">Instalar extras do Modrinth</h3>
-                <p className="text-xs text-zinc-400">
-                  Pesquisa ao vivo na API oficial do Modrinth (filtrado para Fabric {activeProfile.mcVersion}).
-                </p>
-              </div>
-
-              <form onSubmit={handleSearchMods} className="flex gap-2">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-                  <input
-                    value={modQuery}
-                    onChange={(e) => setModQuery(e.target.value)}
-                    placeholder="Buscar mod extra (ex.: zoomify, appleSkin, continuity)..."
-                    className="w-full rounded-xl border border-white/10 bg-black/35 py-2.5 pl-9 pr-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400/50"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={searchingMods}
-                  className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 transition cursor-pointer disabled:opacity-60"
-                >
-                  {searchingMods ? "Buscando..." : "Buscar"}
-                </button>
-              </form>
-
-              {modResults.length > 0 && (
-                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                  {modResults.map((hit) => {
-                    const installed = activeProfile.enabledMods.includes(hit.slug);
-                    return (
-                      <div
-                        key={hit.slug}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-black/25 p-3"
+                    {/* Version Selector Pill */}
+                    <div className="relative">
+                      <button
+                        onClick={() => setVersionMenuOpen((v) => !v)}
+                        className="flex items-center gap-2.5 rounded-xl border border-[#2a2c3d] bg-[#161720] px-4 py-3 text-sm font-medium text-zinc-100 hover:border-[#3a3d54] transition cursor-pointer"
                       >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-white">{hit.title}</p>
-                          <p className="truncate text-[11px] text-zinc-400">{hit.description}</p>
+                        <Box className="h-4 w-4 text-zinc-400" />
+                        <span>{activeProfile.name}</span>
+                        <ChevronDown className="h-4 w-4 text-zinc-400" />
+                      </button>
+
+                      {versionMenuOpen && (
+                        <div className="absolute left-0 top-14 z-30 w-56 rounded-xl border border-[#2a2c3d] bg-[#161720] p-1.5 shadow-xl">
+                          {state.profiles.map((p) => (
+                            <button
+                              key={p.id}
+                              onClick={() => {
+                                updateState((prev) => ({
+                                  ...prev,
+                                  activeProfileId: p.id,
+                                }));
+                                setVersionMenuOpen(false);
+                              }}
+                              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition cursor-pointer ${
+                                p.id === activeProfile.id
+                                  ? "bg-[#6d5bff] text-white"
+                                  : "text-zinc-300 hover:bg-[#202230]"
+                              }`}
+                            >
+                              <div>
+                                <div className="font-semibold">{p.name}</div>
+                                <div className="text-[10px] opacity-80">
+                                  Fabric {p.loaderVersion} · {p.mcVersion}
+                                </div>
+                              </div>
+                              {p.id === activeProfile.id && (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          ))}
                         </div>
-                        <button
-                          onClick={() => toggleMod(hit.slug)}
-                          className={`flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
-                            installed
-                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
-                              : "bg-white/10 text-white hover:bg-white/15"
-                          }`}
-                        >
-                          {installed ? <Check className="h-3 w-3" /> : <Download className="h-3 w-3" />}
-                          {installed ? "Ativo" : "Adicionar"}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+                      )}
+                    </div>
+                  </div>
 
-        {tab === "skins" && (
-          <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6 md:grid-cols-[300px_1fr]">
-            {/* Large Skin Stage */}
-            <div className="velox-glass flex flex-col items-center justify-between rounded-2xl p-5">
-              <div className="w-full text-center">
-                <h2 className="text-lg font-bold text-white">{activeSkin.name}</h2>
-                <p className="text-xs text-zinc-400">
-                  Modelo: {activeSkin.variant === "slim" ? "Slim (Alex 3px)" : "Classic (Steve 4px)"}
-                </p>
-              </div>
-
-              <div className="my-2">
-                <SkinPreview skin={activeSkin} />
-              </div>
-
-              <div className="flex w-full gap-2">
-                <button
-                  onClick={() => toggleSkinVariant(activeSkin.id)}
-                  className="flex-1 rounded-xl border border-white/10 bg-white/6 py-2 text-xs font-medium text-zinc-100 hover:bg-white/12 transition cursor-pointer"
-                >
-                  Alternar Slim/Classic
-                </button>
-                <button
-                  onClick={() =>
-                    notify(
-                      accountName
-                        ? "Skin enviada para a API oficial da Mojang."
-                        : "Skin salva localmente. Conecte sua conta Microsoft para sincronizar online.",
-                      "success"
-                    )
-                  }
-                  className="flex-1 rounded-xl bg-sky-400 py-2 text-xs font-bold text-slate-950 hover:bg-sky-300 transition cursor-pointer"
-                >
-                  Aplicar Skin
-                </button>
-              </div>
-            </div>
-
-            {/* Skin Library & Upload */}
-            <div className="velox-glass flex flex-col gap-4 rounded-2xl p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-lg font-bold text-white">Biblioteca de Skins</h3>
-                  <p className="text-xs text-zinc-400">
-                    Troque sua skin direto no menu ou envie um arquivo PNG 64×64.
-                  </p>
-                </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/png"
-                  className="hidden"
-                  onChange={(e) => handleSkinUpload(e.target.files?.[0])}
-                />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 transition cursor-pointer"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  Enviar PNG
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {state.skins.map((skin) => (
+                  {/* Microsoft Nickname Pill right under Play (PulseVisuals signature detail) */}
                   <button
-                    key={skin.id}
-                    onClick={() => selectSkin(skin.id)}
-                    className={`flex flex-col items-center rounded-xl border p-3 text-center transition cursor-pointer ${
-                      skin.active
-                        ? "border-sky-400/50 bg-sky-500/12"
-                        : "border-white/8 bg-black/25 hover:bg-white/6"
-                    }`}
+                    onClick={() => setAuthModalOpen(true)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#262838] bg-[#12131b] px-3 py-1.5 text-xs text-zinc-300 hover:border-[#3a3d54] transition cursor-pointer"
                   >
-                    <SkinPreview skin={skin} compact />
-                    <span className="mt-1 text-xs font-semibold text-white">{skin.name}</span>
-                    <span className="text-[10px] text-zinc-400">
-                      {skin.variant === "slim" ? "Slim" : "Classic"}
+                    <MicrosoftMark />
+                    <span className="text-zinc-500">Conta:</span>
+                    <span className="font-semibold text-white">
+                      {state.accountName ?? "Conectar Microsoft"}
                     </span>
                   </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === "hud" && (
-          <div className="mx-auto flex max-w-5xl flex-col gap-6">
-            <div>
-              <h2 className="text-2xl font-bold text-white">Client & HUD (Estilo Lunar Client)</h2>
-              <p className="text-sm text-zinc-400">
-                Configurações salvas automaticamente em <code className="text-sky-300">config/velox-client.json</code>.
-              </p>
-            </div>
-
-            <HudPreview hud={state.hud} />
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {/* HUD Modules */}
-              <div className="velox-glass rounded-2xl p-4 space-y-2.5">
-                <h3 className="text-sm font-bold text-white">Módulos na Tela</h3>
-                {state.hud.modules.map((mod) => (
-                  <div
-                    key={mod.id}
-                    className="flex items-center justify-between rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5"
-                  >
-                    <span className="text-xs font-medium text-zinc-100">{mod.label}</span>
-                    <button
-                      onClick={() => toggleHudModule(mod.id)}
-                      className={`h-6 w-11 rounded-full p-0.5 transition cursor-pointer ${
-                        mod.enabled ? "bg-sky-400" : "bg-zinc-700"
-                      }`}
-                    >
-                      <div
-                        className={`h-5 w-5 rounded-full bg-slate-950 transition ${
-                          mod.enabled ? "translate-x-5" : "translate-x-0"
-                        }`}
-                      />
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              {/* Client Experience Options */}
-              <div className="velox-glass rounded-2xl p-4 space-y-3">
-                <h3 className="text-sm font-bold text-white">Experiência do Client</h3>
-
-                {[
-                  {
-                    key: "customMainMenu" as const,
-                    label: "Menu inicial customizado (UI própria)",
-                    desc: "Substitui o menu padrão do Minecraft por uma interface limpa e rápida.",
-                  },
-                  {
-                    key: "toggleSprint" as const,
-                    label: "Toggle Sprint",
-                    desc: "Mantém corrida ativa sem segurar Ctrl.",
-                  },
-                  {
-                    key: "fullbright" as const,
-                    label: "Fullbright",
-                    desc: "Iluminação clara em cavernas e ambientes escuros.",
-                  },
-                  {
-                    key: "keystrokesShowCps" as const,
-                    label: "Mostrar LMB / RMB + CPS nas Teclas",
-                    desc: "Exibe contador de cliques integrado ao Keystrokes.",
-                  },
-                  {
-                    key: "minimalNotifications" as const,
-                    label: "Notificações simples e discretas",
-                    desc: "Avisos enxutos no canto sem poluir a tela.",
-                  },
-                ].map((opt) => (
-                  <div
-                    key={opt.key}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-white/6 bg-black/25 px-3.5 py-2.5"
-                  >
-                    <div>
-                      <p className="text-xs font-medium text-zinc-100">{opt.label}</p>
-                      <p className="text-[11px] text-zinc-500">{opt.desc}</p>
-                    </div>
-                    <button
-                      onClick={() =>
-                        updateState((prev) => ({
-                          ...prev,
-                          hud: { ...prev.hud, [opt.key]: !prev.hud[opt.key] },
-                        }))
-                      }
-                      className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition cursor-pointer ${
-                        state.hud[opt.key] ? "bg-emerald-400" : "bg-zinc-700"
-                      }`}
-                    >
-                      <div
-                        className={`h-5 w-5 rounded-full bg-slate-950 transition ${
-                          state.hud[opt.key] ? "translate-x-5" : "translate-x-0"
-                        }`}
-                      />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === "settings" && (
-          <div className="mx-auto flex max-w-4xl flex-col gap-5">
-            <div>
-              <h2 className="text-2xl font-bold text-white">Configurações & Performance</h2>
-              <p className="text-sm text-zinc-400">
-                Ajustes de memória RAM, Java 21, cache de boot rápido e conta oficial Microsoft.
-              </p>
-            </div>
-
-            <div className="velox-glass rounded-2xl p-5 space-y-5">
-              {/* RAM Slider */}
-              <div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-white">Memória RAM Alocada</span>
-                  <span className="font-mono text-sky-300">
-                    {activeProfile.memoryMb} MB ({(activeProfile.memoryMb / 1024).toFixed(1)} GB)
-                  </span>
                 </div>
-                <input
-                  type="range"
-                  min={2048}
-                  max={12288}
-                  step={512}
-                  value={activeProfile.memoryMb}
-                  onChange={(e) => {
-                    const memoryMb = Number(e.target.value);
-                    updateState((prev) => ({
-                      ...prev,
-                      profiles: prev.profiles.map((p) =>
-                        p.id === activeProfile.id ? { ...p, memoryMb } : p
-                      ),
-                    }));
-                  }}
-                  className="mt-2 w-full accent-sky-400"
-                />
+              </section>
+
+              {/* Launch Preparation Status (if triggered) */}
+              {launchReport && (
+                <section className="vx-surface rounded-xl p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-zinc-100">
+                      {launchReport.message}
+                    </span>
+                    <span className="rounded-md bg-[#202230] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+                      {launchReport.loader} · {launchReport.elapsedMs} ms
+                    </span>
+                  </div>
+                  <div className="mt-2 overflow-x-auto rounded-lg bg-[#0e0f14] px-3 py-2 font-mono text-[11px] text-zinc-400 border border-[#202230]">
+                    {launchReport.jvmArgs.join(" ")}
+                  </div>
+                </section>
+              )}
+
+              {/* Main 2-Column Split (Left: LMCL Content Strip + PulseVisuals Feed | Right: Rage Craft Skin Stage) */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_300px]">
+                <div className="flex flex-col gap-5">
+                  {/* 3-Card Content Management Strip (Image 3 LMCL inspired) */}
+                  <div className="grid grid-cols-3 gap-3">
+                    <button
+                      onClick={() => setTab("mods")}
+                      className="vx-surface rounded-xl p-4 text-left hover:border-[#363950] transition cursor-pointer"
+                    >
+                      <span className="text-[11px] font-medium text-zinc-400">
+                        Mods Otimizados
+                      </span>
+                      <p className="mt-1.5 text-lg font-bold text-white">
+                        {activeProfile.enabledMods.length} ativos
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-emerald-400">
+                        Sodium + Lithium prontos
+                      </p>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setModSubTab("shaders");
+                        setTab("mods");
+                      }}
+                      className="vx-surface rounded-xl p-4 text-left hover:border-[#363950] transition cursor-pointer"
+                    >
+                      <span className="text-[11px] font-medium text-zinc-400">
+                        Shaders Iris
+                      </span>
+                      <p className="mt-1.5 truncate text-lg font-bold text-white">
+                        {activeProfile.activeShader ? "Ativo" : "Desativado"}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-[#8f80ff]">
+                        {activeProfile.activeShader
+                          ? activeProfile.activeShader.replace(".zip", "")
+                          : "FPS Máximo"}
+                      </p>
+                    </button>
+
+                    <button
+                      onClick={() => setTab("hud")}
+                      className="vx-surface rounded-xl p-4 text-left hover:border-[#363950] transition cursor-pointer"
+                    >
+                      <span className="text-[11px] font-medium text-zinc-400">
+                        Client & HUD
+                      </span>
+                      <p className="mt-1.5 text-lg font-bold text-white">
+                        {activeHudCount} módulos
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">
+                        Keystrokes · FPS · CPS
+                      </p>
+                    </button>
+                  </div>
+
+                  {/* Updates & News List (PulseVisuals style) */}
+                  <div className="vx-surface rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <h2 className="text-sm font-semibold text-white">
+                        Novidades & Engine
+                      </h2>
+                      <span className="text-[11px] text-zinc-500">
+                        Java 21 · {activeProfile.memoryMb / 1024} GB RAM
+                      </span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {ENGINE_NEWS.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center gap-3.5 rounded-xl border border-[#222432] bg-[#12131b] p-3"
+                        >
+                          <div
+                            className="flex h-14 w-24 shrink-0 items-center justify-center rounded-lg border border-[#292b3b]"
+                            style={{
+                              background: `linear-gradient(135deg, ${item.accent}28 0%, #161720 100%)`,
+                            }}
+                          >
+                            <Sparkles
+                              className="h-5 w-5"
+                              style={{ color: item.accent }}
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${item.tagColor}`}
+                              >
+                                {item.tag}
+                              </span>
+                              <span className="text-[10px] text-zinc-500">
+                                {item.date}
+                              </span>
+                            </div>
+                            <p className="mt-1 truncate text-xs font-semibold text-white">
+                              {item.title}
+                            </p>
+                            <p className="truncate text-[11px] text-zinc-400">
+                              {item.summary}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Column: Live Skin Panel + Quick Toggles (Rage Craft right card feel) */}
+                <div className="vx-surface flex flex-col justify-between rounded-2xl p-4">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-white">
+                        Sua Skin
+                      </span>
+                      <span className="rounded-md bg-[#202230] px-2 py-0.5 text-[10px] font-medium text-zinc-300">
+                        {activeSkin.variant === "slim" ? "Slim" : "Classic"}
+                      </span>
+                    </div>
+
+                    <div className="my-3 flex flex-col items-center rounded-xl border border-[#222432] bg-[#111218] py-3">
+                      <SkinPreview skin={activeSkin} compact />
+                      <p className="mt-1 text-xs font-semibold text-white">
+                        {activeSkin.name}
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => setTab("skins")}
+                      className="w-full rounded-xl border border-[#2a2c3d] bg-[#1b1c27] py-2 text-xs font-semibold text-zinc-100 hover:border-[#6d5bff] transition cursor-pointer"
+                    >
+                      Trocar Skin no Menu
+                    </button>
+                  </div>
+
+                  {/* Quick toggles */}
+                  <div className="mt-4 space-y-2 border-t border-[#222432] pt-3.5">
+                    <span className="text-[11px] font-medium text-zinc-400">
+                      Atalhos Rápidos
+                    </span>
+                    {[
+                      {
+                        label: "Sodium (FPS)",
+                        active: activeProfile.enabledMods.includes("sodium"),
+                        onToggle: () => toggleMod("sodium"),
+                      },
+                      {
+                        label: "Iris Shaders",
+                        active: activeProfile.enabledMods.includes("iris"),
+                        onToggle: () => toggleMod("iris"),
+                      },
+                      {
+                        label: "Teclas (Keystrokes)",
+                        active: state.hud.modules.some(
+                          (m) => m.id === "keystrokes" && m.enabled
+                        ),
+                        onToggle: () => toggleHudModule("keystrokes"),
+                      },
+                    ].map((row) => (
+                      <div
+                        key={row.label}
+                        className="flex items-center justify-between text-xs"
+                      >
+                        <span className="text-zinc-300">{row.label}</span>
+                        <Switch checked={row.active} onChange={row.onToggle} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "versions" && (
+            <div className="mx-auto max-w-[1060px] space-y-4">
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  Versões & Perfis
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Perfis pré-otimizados com Fabric Loader e flags Java 21.
+                </p>
               </div>
 
-              {/* JVM Preset */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {state.profiles.map((profile) => {
+                  const selected = profile.id === activeProfile.id;
+                  return (
+                    <div
+                      key={profile.id}
+                      className={`rounded-2xl p-5 transition border ${
+                        selected
+                          ? "border-[#6d5bff] bg-[#161724]"
+                          : "border-[#232533] bg-[#161720]"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <span className="rounded-md bg-[#202230] px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                            MC {profile.mcVersion} · Fabric{" "}
+                            {profile.loaderVersion}
+                          </span>
+                          <h3 className="mt-2 text-base font-bold text-white">
+                            {profile.name}
+                          </h3>
+                          <p className="mt-1 text-xs text-zinc-400">
+                            {profile.enabledMods.length} mods ativos ·{" "}
+                            {profile.memoryMb / 1024} GB RAM ·{" "}
+                            {profile.jvmPreset.toUpperCase()}
+                          </p>
+                        </div>
+
+                        <button
+                          onClick={() =>
+                            updateState((prev) => ({
+                              ...prev,
+                              activeProfileId: profile.id,
+                            }))
+                          }
+                          className={`rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+                            selected
+                              ? "bg-[#6d5bff] text-white"
+                              : "bg-[#222433] text-zinc-200 hover:bg-[#2c2f42]"
+                          }`}
+                        >
+                          {selected ? "Selecionado" : "Usar Perfil"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {tab === "mods" && (
+            /* Image 4 (Modrinth / XMCL Explorer) inspired layout */
+            <div className="mx-auto max-w-[1060px] space-y-4">
+              {/* Top Filter Toolbar */}
+              <div className="vx-surface flex flex-wrap items-center gap-2.5 rounded-xl p-2.5">
+                <div className="flex rounded-lg bg-[#0e0f14] p-1 border border-[#222432]">
+                  {(
+                    [
+                      { id: "core", label: "Engine Core" },
+                      { id: "browse", label: "Explorar Modrinth" },
+                      { id: "shaders", label: "Shaders Iris" },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setModSubTab(t.id)}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        modSubTab === t.id
+                          ? "bg-[#6d5bff] text-white"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <span className="rounded-lg border border-[#262838] bg-[#111218] px-3 py-1.5 text-xs font-mono text-zinc-300">
+                  {activeProfile.mcVersion} · Fabric
+                </span>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (modSubTab === "browse") {
+                      void runModrinthSearch(modQuery);
+                    }
+                  }}
+                  className="relative flex flex-1 min-w-[200px] gap-2"
+                >
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      value={modQuery}
+                      onChange={(e) => setModQuery(e.target.value)}
+                      placeholder={
+                        modSubTab === "browse"
+                          ? "Pesquisar mods no Modrinth (ex.: zoomify, continuity)..."
+                          : "Filtrar módulos da engine..."
+                      }
+                      className="w-full rounded-lg border border-[#262838] bg-[#0e0f14] py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-[#6d5bff]"
+                    />
+                  </div>
+                  {modSubTab === "browse" && (
+                    <button
+                      type="submit"
+                      disabled={searchingMods}
+                      className="rounded-lg bg-[#6d5bff] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#7d6cff] transition cursor-pointer disabled:opacity-60"
+                    >
+                      {searchingMods ? "Buscando..." : "Buscar"}
+                    </button>
+                  )}
+                </form>
+              </div>
+
+              {/* 2-Column Explorer Grid: Main Mod Rows + Right Category Rail */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_210px]">
+                {/* Left List */}
+                <div className="space-y-2.5">
+                  {modSubTab === "core" &&
+                    filteredCoreMods.map((mod) => {
+                      const enabled = activeProfile.enabledMods.includes(
+                        mod.slug
+                      );
+                      return (
+                        <div
+                          key={mod.slug}
+                          className="vx-surface flex items-center gap-4 rounded-xl p-3.5 hover:border-[#32354a] transition"
+                        >
+                          <div
+                            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white"
+                            style={{ backgroundColor: `${mod.badgeColor}22`, border: `1px solid ${mod.badgeColor}55`, color: mod.badgeColor }}
+                          >
+                            {mod.name.slice(0, 2).toUpperCase()}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-sm font-bold text-white">
+                                {mod.name}
+                              </h3>
+                              <span className="text-[11px] text-zinc-500">
+                                por {mod.author} · {mod.downloadsLabel}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate text-xs text-zinc-400">
+                              {mod.role}
+                            </p>
+                          </div>
+
+                          <span className="hidden sm:inline-block rounded-md bg-[#202230] px-2.5 py-1 text-[10px] font-medium text-zinc-300">
+                            {mod.category}
+                          </span>
+
+                          <Switch
+                            checked={enabled}
+                            onChange={() => toggleMod(mod.slug)}
+                          />
+                        </div>
+                      );
+                    })}
+
+                  {modSubTab === "browse" && (
+                    <>
+                      {modResults.length === 0 && !searchingMods && (
+                        <div className="vx-surface rounded-xl p-8 text-center text-xs text-zinc-400">
+                          Digite um nome na barra acima (ex.:{" "}
+                          <span className="text-zinc-200">zoomify</span>,{" "}
+                          <span className="text-zinc-200">appleskin</span> ou{" "}
+                          <span className="text-zinc-200">continuity</span>) e
+                          clique em <strong>Buscar</strong> para pesquisar
+                          direto na API oficial do Modrinth.
+                        </div>
+                      )}
+                      {modResults.map((hit) => {
+                        const installed = activeProfile.enabledMods.includes(
+                          hit.slug
+                        );
+                        return (
+                          <div
+                            key={hit.slug}
+                            className="vx-surface flex items-center gap-4 rounded-xl p-3.5"
+                          >
+                            {hit.iconUrl ? (
+                              <img
+                                src={hit.iconUrl}
+                                alt={hit.title}
+                                className="h-12 w-12 shrink-0 rounded-xl bg-[#0e0f14] object-cover border border-[#262838]"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#202230] text-xs font-bold text-zinc-300">
+                                MOD
+                              </div>
+                            )}
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <h3 className="truncate text-sm font-bold text-white">
+                                  {hit.title}
+                                </h3>
+                                <span className="text-[11px] text-zinc-500">
+                                  {hit.downloads.toLocaleString("pt-BR")}{" "}
+                                  downloads
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-xs text-zinc-400">
+                                {hit.description}
+                              </p>
+                            </div>
+
+                            <button
+                              onClick={() => toggleMod(hit.slug)}
+                              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                                installed
+                                  ? "bg-emerald-600/20 text-emerald-400 border border-emerald-500/30"
+                                  : "bg-[#6d5bff] text-white hover:bg-[#7d6cff]"
+                              }`}
+                            >
+                              {installed ? (
+                                <Check className="h-3.5 w-3.5" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              {installed ? "Ativo" : "Instalar"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+
+                  {modSubTab === "shaders" && (
+                    <div className="space-y-2.5">
+                      {SHADER_PRESETS.map((sh) => {
+                        const selected =
+                          (activeProfile.activeShader ?? "none") === sh.id;
+                        return (
+                          <button
+                            key={sh.id}
+                            onClick={() => handleShaderChange(sh.id)}
+                            className={`flex w-full items-center justify-between rounded-xl border p-4 text-left transition cursor-pointer ${
+                              selected
+                                ? "border-[#6d5bff] bg-[#181829]"
+                                : "border-[#232533] bg-[#161720] hover:border-[#32354a]"
+                            }`}
+                          >
+                            <div>
+                              <p className="text-sm font-semibold text-white">
+                                {sh.label}
+                              </p>
+                              <p className="text-xs text-zinc-400">
+                                Compatível com Iris Shaders + Sodium
+                              </p>
+                            </div>
+                            <span
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                                selected
+                                  ? "bg-[#6d5bff] text-white"
+                                  : "bg-[#202230] text-zinc-300"
+                              }`}
+                            >
+                              {selected ? "Selecionado" : sh.tag}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Category Filter Rail (Image 4 signature detail) */}
+                <aside className="vx-surface-soft h-fit rounded-xl p-3 space-y-1">
+                  <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Categorias
+                  </p>
+                  {CATEGORIES.map((cat) => {
+                    const active = selectedCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        onClick={() => {
+                          setSelectedCategory(cat);
+                          setModSubTab("core");
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? "bg-[#6d5bff] text-white"
+                            : "text-zinc-400 hover:bg-[#1a1b25] hover:text-zinc-100"
+                        }`}
+                      >
+                        <span>{cat}</span>
+                      </button>
+                    );
+                  })}
+                </aside>
+              </div>
+            </div>
+          )}
+
+          {tab === "skins" && (
+            <div className="mx-auto grid max-w-[1060px] grid-cols-1 gap-5 md:grid-cols-[300px_1fr]">
+              <div className="vx-surface flex flex-col items-center justify-between rounded-2xl p-5">
+                <div className="w-full text-center">
+                  <h2 className="text-base font-bold text-white">
+                    {activeSkin.name}
+                  </h2>
+                  <p className="text-xs text-zinc-400">
+                    {activeSkin.variant === "slim"
+                      ? "Modelo Slim (Alex 3px)"
+                      : "Modelo Classic (Steve 4px)"}
+                  </p>
+                </div>
+
+                <div className="my-3">
+                  <SkinPreview skin={activeSkin} />
+                </div>
+
+                <div className="flex w-full gap-2">
+                  <button
+                    onClick={() => toggleSkinVariant(activeSkin.id)}
+                    className="flex-1 rounded-xl border border-[#2a2c3d] bg-[#1a1b26] py-2 text-xs font-medium text-zinc-200 hover:border-[#3c3f56] transition cursor-pointer"
+                  >
+                    Slim / Classic
+                  </button>
+                  <button
+                    onClick={() =>
+                      notify(
+                        state.accountName
+                          ? "Skin salva e sincronizada com a conta oficial."
+                          : "Skin aplicada no menu. Conecte sua conta Microsoft para enviar à Mojang.",
+                        "success"
+                      )
+                    }
+                    className="flex-1 rounded-xl bg-[#6d5bff] py-2 text-xs font-semibold text-white hover:bg-[#7d6cff] transition cursor-pointer"
+                  >
+                    Aplicar Skin
+                  </button>
+                </div>
+              </div>
+
+              <div className="vx-surface flex flex-col gap-4 rounded-2xl p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-white">
+                      Biblioteca de Skins
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      Selecione ou importe um arquivo PNG 64×64 direto no menu.
+                    </p>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png"
+                    className="hidden"
+                    onChange={(e) => handleSkinUpload(e.target.files?.[0])}
+                  />
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center gap-2 rounded-xl bg-[#6d5bff] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d6cff] transition cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Importar PNG
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {state.skins.map((skin) => (
+                    <button
+                      key={skin.id}
+                      onClick={() => selectSkin(skin.id)}
+                      className={`flex flex-col items-center rounded-xl border p-3 text-center transition cursor-pointer ${
+                        skin.active
+                          ? "border-[#6d5bff] bg-[#181829]"
+                          : "border-[#232533] bg-[#12131b] hover:border-[#34374c]"
+                      }`}
+                    >
+                      <SkinPreview skin={skin} compact />
+                      <span className="mt-1 text-xs font-semibold text-white">
+                        {skin.name}
+                      </span>
+                      <span className="text-[10px] text-zinc-500">
+                        {skin.variant === "slim" ? "Slim" : "Classic"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "hud" && (
+            <div className="mx-auto max-w-[1060px] space-y-5">
+              <div>
+                <h2 className="text-xl font-bold text-white">Client & HUD</h2>
+                <p className="text-xs text-zinc-400">
+                  Módulos salvos automaticamente em{" "}
+                  <code className="text-[#9d90ff]">
+                    config/velox-client.json
+                  </code>
+                  .
+                </p>
+              </div>
+
+              <HudPreview hud={state.hud} />
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="vx-surface rounded-2xl p-4 space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 px-1">
+                    Módulos na Tela
+                  </h3>
+                  {state.hud.modules.map((mod) => (
+                    <div
+                      key={mod.id}
+                      className="flex items-center justify-between rounded-xl border border-[#222432] bg-[#12131b] px-3.5 py-2.5"
+                    >
+                      <span className="text-xs font-medium text-zinc-100">
+                        {mod.label}
+                      </span>
+                      <Switch
+                        checked={mod.enabled}
+                        onChange={() => toggleHudModule(mod.id)}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="vx-surface rounded-2xl p-4 space-y-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 px-1">
+                    Opções do Client
+                  </h3>
+                  {(
+                    [
+                      {
+                        key: "customMainMenu",
+                        label: "Menu inicial próprio",
+                        desc: "Interface limpa substituindo o menu vanilla.",
+                      },
+                      {
+                        key: "toggleSprint",
+                        label: "Toggle Sprint",
+                        desc: "Mantém corrida ativa com um toque.",
+                      },
+                      {
+                        key: "fullbright",
+                        label: "Fullbright",
+                        desc: "Visibilidade total em cavernas.",
+                      },
+                      {
+                        key: "keystrokesShowCps",
+                        label: "LMB / RMB + CPS nas Teclas",
+                        desc: "Exibe cliques por segundo no Keystrokes.",
+                      },
+                      {
+                        key: "minimalNotifications",
+                        label: "Notificações simples",
+                        desc: "Avisos enxutos e discretos no canto.",
+                      },
+                    ] as const
+                  ).map((opt) => (
+                    <div
+                      key={opt.key}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[#222432] bg-[#12131b] px-3.5 py-2.5"
+                    >
+                      <div>
+                        <p className="text-xs font-medium text-zinc-100">
+                          {opt.label}
+                        </p>
+                        <p className="text-[11px] text-zinc-500">{opt.desc}</p>
+                      </div>
+                      <Switch
+                        checked={state.hud[opt.key]}
+                        onChange={() =>
+                          updateState((prev) => ({
+                            ...prev,
+                            hud: { ...prev.hud, [opt.key]: !prev.hud[opt.key] },
+                          }))
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "settings" && (
+            <div className="mx-auto max-w-3xl space-y-4">
+              <div>
+                <h2 className="text-xl font-bold text-white">Configurações</h2>
+                <p className="text-xs text-zinc-400">
+                  Conta oficial Microsoft, Java 21, alocação de RAM e cache de
+                  boot rápido.
+                </p>
+              </div>
+
+              {/* Microsoft Auth Config Card */}
+              <div className="vx-surface rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <MicrosoftMark />
+                    <div>
+                      <h3 className="text-sm font-bold text-white">
+                        Conta Oficial Microsoft (OAuth)
+                      </h3>
+                      <p className="text-[11px] text-zinc-400">
+                        Exclusivo para contas originais Mojang/Microsoft.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setAuthModalOpen(true)}
+                    className="flex items-center gap-1.5 rounded-xl bg-[#6d5bff] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d6cff] transition cursor-pointer"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Abrir Login
+                  </button>
+                </div>
+
                 <div>
-                  <label className="text-xs font-semibold text-white">Preset de Flags JVM</label>
-                  <select
-                    value={activeProfile.jvmPreset}
+                  <label className="text-xs font-medium text-zinc-300">
+                    Azure Application (client) ID
+                  </label>
+                  <input
+                    value={state.azureClientId}
+                    onChange={(e) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        azureClientId: e.target.value,
+                      }))
+                    }
+                    placeholder="Cole aqui seu Application (client) ID do Azure"
+                    className="mt-1.5 w-full rounded-xl border border-[#262838] bg-[#0e0f14] px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#6d5bff]"
+                  />
+                </div>
+              </div>
+
+              {/* Java & RAM Card */}
+              <div className="vx-surface rounded-2xl p-5 space-y-4">
+                <div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-white">
+                      Memória RAM Alocada
+                    </span>
+                    <span className="font-mono text-[#9d90ff]">
+                      {activeProfile.memoryMb} MB (
+                      {(activeProfile.memoryMb / 1024).toFixed(1)} GB)
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2048}
+                    max={12288}
+                    step={512}
+                    value={activeProfile.memoryMb}
                     onChange={(e) => {
-                      const jvmPreset = e.target.value;
+                      const memoryMb = Number(e.target.value);
                       updateState((prev) => ({
                         ...prev,
                         profiles: prev.profiles.map((p) =>
-                          p.id === activeProfile.id ? { ...p, jvmPreset } : p
+                          p.id === activeProfile.id ? { ...p, memoryMb } : p
                         ),
                       }));
                     }}
-                    className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#111623] px-3 py-2 text-xs text-white outline-none"
-                  >
-                    <option value="zgc-gen">Java 21 Generational ZGC (Menor latência)</option>
-                    <option value="aikar">Aikar G1GC (Estável)</option>
-                    <option value="default">Padrão</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-white">Java Detectado</label>
-                  <select
-                    value={state.javaPath ?? ""}
-                    onChange={(e) =>
-                      updateState((prev) => ({ ...prev, javaPath: e.target.value }))
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#111623] px-3 py-2 text-xs text-white outline-none"
-                  >
-                    {javaList.length > 0 ? (
-                      javaList.map((j) => (
-                        <option key={j.path} value={j.path}>
-                          Java {j.major} · {j.path}
-                        </option>
-                      ))
-                    ) : (
-                      <option value={state.javaPath ?? ""}>
-                        {state.javaPath ?? "Nenhum Java detectado"}
-                      </option>
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              {/* Fast startup cache toggle */}
-              <div className="flex items-center justify-between rounded-xl border border-white/8 bg-black/25 p-3.5">
-                <div>
-                  <p className="text-xs font-semibold text-white">
-                    Pré-aquecer cache de manifestos em segundo plano
-                  </p>
-                  <p className="text-[11px] text-zinc-400">
-                    Mantém a abertura instantânea sem bloquear a janela por requisições HTTP.
-                  </p>
-                </div>
-                <button
-                  onClick={() =>
-                    updateState((prev) => ({
-                      ...prev,
-                      prewarmManifestCache: !prev.prewarmManifestCache,
-                    }))
-                  }
-                  className={`h-6 w-11 rounded-full p-0.5 transition cursor-pointer ${
-                    state.prewarmManifestCache ? "bg-emerald-400" : "bg-zinc-700"
-                  }`}
-                >
-                  <div
-                    className={`h-5 w-5 rounded-full bg-slate-950 transition ${
-                      state.prewarmManifestCache ? "translate-x-5" : "translate-x-0"
-                    }`}
+                    className="mt-2 w-full accent-[#6d5bff]"
                   />
-                </button>
-              </div>
+                </div>
 
-              {/* Official Microsoft Auth Notice */}
-              <div className="rounded-xl border border-sky-400/20 bg-sky-500/8 p-4 text-xs text-zinc-300">
-                <p className="font-semibold text-sky-300">
-                  Autenticação Oficial Microsoft (Contas Originais)
-                </p>
-                <p className="mt-1 text-zinc-400">
-                  O Velox Launcher segue o EULA do Minecraft e utiliza exclusivamente login OAuth
-                  oficial da Microsoft/Mojang (Azure App Registration + Device Code Flow). Não há
-                  suporte a contas piratas.
-                </p>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div>
+                    <label className="text-xs font-semibold text-white">
+                      Flags JVM
+                    </label>
+                    <select
+                      value={activeProfile.jvmPreset}
+                      onChange={(e) => {
+                        const jvmPreset = e.target.value;
+                        updateState((prev) => ({
+                          ...prev,
+                          profiles: prev.profiles.map((p) =>
+                            p.id === activeProfile.id ? { ...p, jvmPreset } : p
+                          ),
+                        }));
+                      }}
+                      className="mt-1.5 w-full rounded-xl border border-[#262838] bg-[#0e0f14] px-3 py-2 text-xs text-white outline-none"
+                    >
+                      <option value="zgc-gen">
+                        Java 21 Generational ZGC (Menor latência)
+                      </option>
+                      <option value="aikar">Aikar G1GC</option>
+                      <option value="default">Padrão</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-white">
+                      Instalação Java
+                    </label>
+                    <select
+                      value={state.javaPath ?? ""}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          javaPath: e.target.value,
+                        }))
+                      }
+                      className="mt-1.5 w-full rounded-xl border border-[#262838] bg-[#0e0f14] px-3 py-2 text-xs text-white outline-none"
+                    >
+                      {javaList.length > 0 ? (
+                        javaList.map((j) => (
+                          <option key={j.path} value={j.path}>
+                            Java {j.major} · {j.path}
+                          </option>
+                        ))
+                      ) : (
+                        <option value={state.javaPath ?? ""}>
+                          {state.javaPath ?? "Nenhum Java detectado"}
+                        </option>
+                      )}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-[#222432] bg-[#12131b] p-3.5">
+                  <div>
+                    <p className="text-xs font-semibold text-white">
+                      Pré-aquecer cache de manifestos em segundo plano
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      Garante abertura instantânea sem travar em requisições de
+                      rede.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={state.prewarmManifestCache}
+                    onChange={() =>
+                      updateState((prev) => ({
+                        ...prev,
+                        prewarmManifestCache: !prev.prewarmManifestCache,
+                      }))
+                    }
+                  />
+                </div>
               </div>
             </div>
+          )}
+        </main>
+      </div>
+
+      {/* Real Microsoft Device Code Login Modal */}
+      <AuthModal
+        open={authModalOpen}
+        azureClientId={state.azureClientId}
+        onSaveClientId={(azureClientId) =>
+          updateState((prev) => ({ ...prev, azureClientId }))
+        }
+        onAuthorized={handleAuthorized}
+        onClose={() => setAuthModalOpen(false)}
+      />
+
+      {/* Minimal, clean notifications */}
+      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`rounded-xl border px-3.5 py-2 text-xs font-medium shadow-xl ${
+              toast.tone === "success"
+                ? "border-emerald-500/35 bg-[#122019] text-emerald-200"
+                : toast.tone === "warn"
+                ? "border-amber-500/35 bg-[#221b11] text-amber-200"
+                : "border-[#2b2d3d] bg-[#161720] text-zinc-100"
+            }`}
+          >
+            {toast.message}
           </div>
-        )}
-
-        {/* Minimal, clean notifications */}
-        <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2">
-          {toasts.map((toast) => (
-            <div
-              key={toast.id}
-              className={`rounded-xl border px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md ${
-                toast.tone === "success"
-                  ? "border-emerald-400/30 bg-emerald-950/85 text-emerald-200"
-                  : toast.tone === "warn"
-                  ? "border-amber-400/30 bg-amber-950/85 text-amber-200"
-                  : "border-white/15 bg-zinc-900/90 text-zinc-100"
-              }`}
-            >
-              {toast.message}
-            </div>
-          ))}
-        </div>
-      </main>
+        ))}
+      </div>
     </div>
+  );
+}
+
+function Switch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onChange}
+      className={`h-5 w-9 shrink-0 rounded-full p-0.5 transition cursor-pointer ${
+        checked ? "bg-[#6d5bff]" : "bg-[#2a2c3b]"
+      }`}
+    >
+      <div
+        className={`h-4 w-4 rounded-full bg-white transition ${
+          checked ? "translate-x-4" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
+}
+
+function VoxelBackdrop() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 420 220"
+      className="pointer-events-none absolute right-0 top-0 h-full w-[420px] opacity-85"
+    >
+      <defs>
+        <linearGradient id="vxFade" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#13141b" stopOpacity="1" />
+          <stop offset="45%" stopColor="#13141b" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="#13141b" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {/* Subtle stylized voxel blocks & amethyst crystal motif */}
+      <g opacity="0.55">
+        <rect x="210" y="24" width="44" height="44" rx="4" fill="#1d1f2e" />
+        <rect x="262" y="16" width="54" height="54" rx="4" fill="#23253a" />
+        <rect x="324" y="34" width="48" height="48" rx="4" fill="#1a1c29" />
+        <rect x="236" y="78" width="52" height="52" rx="4" fill="#24223d" />
+        <rect x="296" y="88" width="58" height="58" rx="4" fill="#2c2752" />
+        <rect x="362" y="96" width="44" height="44" rx="4" fill="#1c1d2c" />
+      </g>
+      {/* Amethyst pixel cluster */}
+      <g>
+        <rect x="284" y="138" width="16" height="46" fill="#6d5bff" />
+        <rect x="300" y="122" width="18" height="64" fill="#8b7aff" />
+        <rect x="318" y="148" width="16" height="38" fill="#5b49e8" />
+        <rect x="268" y="158" width="16" height="28" fill="#4f3fd4" />
+        <rect x="304" y="128" width="6" height="14" fill="#c4bcff" />
+        <rect x="288" y="144" width="5" height="10" fill="#b3a8ff" />
+      </g>
+      <rect x="0" y="0" width="420" height="220" fill="url(#vxFade)" />
+    </svg>
   );
 }
