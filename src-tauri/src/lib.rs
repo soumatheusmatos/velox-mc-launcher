@@ -1,5 +1,6 @@
 mod accounts;
 mod auth;
+mod bedrock;
 mod cache;
 mod discord_rpc;
 mod java;
@@ -16,12 +17,18 @@ use auth::{
     open_external_url, poll_device_code_login, refresh_microsoft_account, start_device_code_flow,
     upload_microsoft_skin_png, DeviceCodeStart, PollLoginResult,
 };
+use bedrock::{
+    detect_bedrock_edition_async, launch_bedrock_edition_async, open_bedrock_directory, BedrockInfo,
+};
 use cache::{load_startup_cache, save_startup_cache, StartupCache};
 use discord_rpc::{init_menu_presence_async, set_menu_presence, set_rpc_enabled};
 use java::{detect_java_installations, JavaInstallation};
 use launcher::{prepare_and_launch_game, warm_mojang_manifest_cache, LaunchPreparationReport};
 use mc_runtime::{list_minecraft_versions, open_instance_directory, MinecraftVersionInfo};
-use modrinth::{search_modrinth, ModrinthModInfo};
+use modrinth::{
+    ensure_shader_installed, list_installed_shaders_impl, remove_shader_impl, search_modrinth,
+    set_active_shader_file_impl, ModrinthModInfo, SyncModResult,
+};
 use std::time::Instant;
 use tauri::AppHandle;
 use updater::{check_github_updates, download_and_install_update, UpdateCheckResult, CURRENT_VERSION};
@@ -155,11 +162,11 @@ async fn apply_update(
     download_url: String,
     asset_name: String,
 ) -> Result<String, String> {
-    let msg = download_and_install_update(&download_url, &asset_name).await?;
-    // Exit current launcher cleanly after launching the NSIS installer so files can be replaced
+    let msg = download_and_install_update(&app, &download_url, &asset_name).await?;
+    // Exit current launcher cleanly after launching the silent updater so the exe can be replaced in-place
     let handle = app.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
         handle.exit(0);
     });
     Ok(msg)
@@ -193,6 +200,55 @@ async fn upload_microsoft_skin(
     upload_microsoft_skin_png(&client_id, &account_id, &variant, &png_base64).await
 }
 
+#[tauri::command]
+async fn detect_bedrock_edition() -> BedrockInfo {
+    detect_bedrock_edition_async().await
+}
+
+#[tauri::command]
+async fn launch_bedrock_edition() -> Result<String, String> {
+    launch_bedrock_edition_async().await
+}
+
+#[tauri::command]
+fn open_bedrock_folder() -> Result<(), String> {
+    open_bedrock_directory()
+}
+
+#[tauri::command]
+async fn install_shader_now(
+    profile_id: String,
+    slug: String,
+    mc_version: String,
+) -> Result<SyncModResult, String> {
+    ensure_shader_installed(&profile_id, &slug, &mc_version).await
+}
+
+#[tauri::command]
+fn list_installed_shaders(profile_id: String) -> Vec<String> {
+    list_installed_shaders_impl(&profile_id)
+}
+
+#[tauri::command]
+fn remove_shader(profile_id: String, filename: String) -> Result<(), String> {
+    remove_shader_impl(&profile_id, &filename)
+}
+
+#[tauri::command]
+fn set_active_shader_file(profile_id: String, filename: Option<String>) -> Result<(), String> {
+    set_active_shader_file_impl(&profile_id, filename.as_deref())
+}
+
+#[tauri::command]
+fn set_window_minimized(window: tauri::Window, minimized: bool) {
+    if minimized {
+        let _ = window.minimize();
+    } else {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -202,6 +258,10 @@ pub fn run() {
             persist_launcher_state,
             warm_cache_background,
             search_mods,
+            install_shader_now,
+            list_installed_shaders,
+            remove_shader,
+            set_active_shader_file,
             prepare_launch,
             list_accounts,
             create_offline_account,
@@ -216,7 +276,11 @@ pub fn run() {
             apply_update,
             set_discord_rpc,
             open_url,
-            open_instance_folder
+            open_instance_folder,
+            detect_bedrock_edition,
+            launch_bedrock_edition,
+            open_bedrock_folder,
+            set_window_minimized
         ])
         .run(tauri::generate_context!())
         .expect("error while running Velox MC");

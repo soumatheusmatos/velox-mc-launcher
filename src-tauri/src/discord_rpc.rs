@@ -98,7 +98,11 @@ pub fn set_playing_presence(mc_version: &str, profile_name: &str) {
             }
             let started = unix_now_i64();
             let details = format!("Jogando Minecraft {}", ver);
-            let state = format!("{} · Fabric + Sodium", prof);
+            let state = if ver.eq_ignore_ascii_case("Bedrock") {
+                format!("{} · Velox MC", prof)
+            } else {
+                format!("{} · Fabric + Sodium", prof)
+            };
             let failed = if let Some(cli) = guard.client.as_mut() {
                 let payload = activity::Activity::new()
                     .details(&details)

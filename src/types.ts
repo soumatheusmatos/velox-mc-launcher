@@ -189,3 +189,22 @@ export interface GameExitedEvent {
   pid: number;
   exitCode: number | null;
 }
+
+export interface BedrockStatus {
+  installed: boolean;
+  version: string | null;
+  dataDir: string | null;
+}
+
+export interface SyncModResult {
+  slug: string;
+  filename: string;
+  cached: boolean;
+  allFilenames: string[];
+}
+
+export interface UpdateProgressEvent {
+  downloaded: number;
+  total: number;
+  percent: number;
+}

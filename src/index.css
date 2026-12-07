@@ -50,7 +50,17 @@
   border: 2px solid #0e0e13;
   box-shadow:
     inset 2px 2px 0px rgba(255, 255, 255, 0.09),
-    inset -2px -2px 0px rgba(0, 0, 0, 0.5);
+    inset -2px -2px 0px rgba(0, 0, 0, 0.5),
+    0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.mc-panel-highlight {
+  background-color: #261e3a;
+  border: 2px solid #8a3dff;
+  box-shadow:
+    inset 2px 2px 0px rgba(180, 130, 255, 0.16),
+    inset -2px -2px 0px rgba(0, 0, 0, 0.5),
+    0 0 16px rgba(138, 61, 255, 0.16);
 }
 
 .mc-panel-dark {

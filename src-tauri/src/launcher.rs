@@ -14,6 +14,7 @@ use crate::java::{detect_java_installations, recommended_jvm_args};
 use crate::mc_runtime::{launch_minecraft_instance, SpawnGameRequest};
 use crate::modrinth::{
     disable_iris_shader, ensure_mod_installed, ensure_shader_installed, reconcile_managed_mods,
+    set_active_shader_file_impl,
 };
 
 const MOJANG_MANIFEST_URL: &str =
@@ -205,14 +206,18 @@ pub async fn prepare_and_launch_game(
         // Remove stale Velox-managed mod jars (while never deleting manual user jars)
         reconcile_managed_mods(&profile.id, &desired_mod_files, !had_sync_errors);
 
-        // 2b. Download & pre-configure selected Iris shaderpack from Modrinth, or disable shaders
-        if let Some(shader_slug) = profile
+        // 2b. Download & pre-configure selected Iris shaderpack from Modrinth, or activate local .zip, or disable shaders
+        if let Some(shader_ref) = profile
             .active_shader
             .as_deref()
             .filter(|s| !s.is_empty() && *s != "none")
         {
-            emit_stage(app, &format!("Sincronizando shader Iris ({})...", shader_slug));
-            let _ = ensure_shader_installed(&profile.id, shader_slug, &profile.mc_version).await;
+            if shader_ref.to_lowercase().ends_with(".zip") {
+                let _ = set_active_shader_file_impl(&profile.id, Some(shader_ref));
+            } else {
+                emit_stage(app, &format!("Sincronizando shader Iris ({})...", shader_ref));
+                let _ = ensure_shader_installed(&profile.id, shader_ref, &profile.mc_version).await;
+            }
         } else {
             disable_iris_shader(&profile.id);
         }

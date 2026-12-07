@@ -4,9 +4,14 @@ import {
   ChevronDown,
   Copy,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FolderOpen,
   RefreshCw,
+  RotateCcw,
   Search,
+  Sparkles,
   Terminal,
   Trash2,
   Upload,
@@ -16,21 +21,32 @@ import {
   bootstrapLauncher,
   checkUpdates,
   CORE_ENGINE_MODS,
+  DEFAULT_AZURE_CLIENT_ID,
   deleteAccount,
+  detectBedrockEdition,
   detectJavaInstallations,
   formatErr,
   getDefaultCache,
   getMinecraftVersions,
+  installShaderNow,
+  launchBedrockEdition,
+  listInstalledShaders,
   listenGameExited,
   listenGameLog,
   listenLaunchProgress,
+  listenUpdateProgress,
+  openBedrockFolder,
+  openExternalUrl,
   openInstanceFolder,
   persistLauncherState,
   prepareFastLaunch,
   refreshMicrosoftSession,
+  removeShader,
   searchModrinthMods,
   selectAccount,
+  setActiveShaderFile,
   setDiscordRpcEnabled,
+  setWindowMinimized,
   SHADER_PRESETS,
   uploadMicrosoftSkin,
   warmCacheBackground,
@@ -54,6 +70,7 @@ import {
 } from "./components/PixelIcons";
 import type {
   AccountsStore,
+  BedrockStatus,
   HudModuleConfig,
   JavaInstallation,
   LaunchPreparationReport,
@@ -65,6 +82,7 @@ import type {
   StoredAccount,
   ToastNotice,
   UpdateCheckResult,
+  UpdateProgressEvent,
 } from "./types";
 
 type TabId =
@@ -97,12 +115,12 @@ const HUD_COLOR_SWATCHES = [
 const NEWS_CARDS = [
   {
     id: "auth",
-    tag: "v0.6.0",
+    tag: "v0.7.0",
     tagBg: "bg-[#8a3dff] text-white",
     date: "Novo",
-    title: "Console ao Vivo, Upload de Skin & Java Inteligente",
+    title: "Auto-Update Silencioso + Minecraft Bedrock Edition",
     summary:
-      "Logs em tempo real do Minecraft, envio oficial de skins para a Mojang, limpeza automática de mods gerenciados e pasta da instância em 1 clique.",
+      "Atualização em segundo plano sem janela de desinstalação, alternador Java/Bedrock na barra lateral e controle de janela ao jogar.",
     accent: "#8a3dff",
   },
   {
@@ -110,9 +128,9 @@ const NEWS_CARDS = [
     tag: "SHADERS",
     tagBg: "bg-[#38b33a] text-white",
     date: "Iris",
-    title: "Shaders do Modrinth pré-configurados no Iris",
+    title: "Download Instantâneo de Shaders do Modrinth",
     summary:
-      "Complementary, MakeUp, BSL ou qualquer shader do Modrinth gravado direto em config/iris.properties.",
+      "Explore, baixe, ative ou remova shaders Iris direto da instância sem precisar abrir o jogo primeiro.",
     accent: "#38b33a",
   },
   {
@@ -120,14 +138,15 @@ const NEWS_CARDS = [
     tag: "CLIENT",
     tagBg: "bg-[#4f46e5] text-white",
     date: "HUD",
-    title: "Editor Livre de HUD (Posição, Cor e Escala)",
+    title: "Console ao Vivo, Skins Oficiais & HUD Editável",
     summary:
-      "Arraste Keystrokes, FPS, CPS e Coordenadas na tela e personalize cada cor em config/velox-client.json.",
+      "Logs em tempo real do Minecraft, envio oficial de skins para a Mojang e editor livre de HUD com restauração rápida.",
     accent: "#a96cff",
   },
 ];
 
 export default function App() {
+  const [edition, setEdition] = useState<"java" | "bedrock">("java");
   const [tab, setTab] = useState<TabId>("home");
   const [state, setState] = useState<StartupCache>(() => getDefaultCache());
   const [accountsStore, setAccountsStore] = useState<AccountsStore>({
@@ -136,10 +155,11 @@ export default function App() {
   });
   const [showAuthScreen, setShowAuthScreen] = useState(false);
   const guestBypassedRef = useRef(false);
+  const closeOnLaunchRef = useRef(false);
 
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
   const [coldStartMs, setColdStartMs] = useState<number>(1);
-  const [appVersion, setAppVersion] = useState<string>("0.6.0");
+  const [appVersion, setAppVersion] = useState<string>("0.7.0");
   const [launching, setLaunching] = useState(false);
   const [launchStage, setLaunchStage] = useState<string | null>(null);
   const [launchReport, setLaunchReport] =
@@ -159,10 +179,20 @@ export default function App() {
     "microsoft"
   );
 
-  // Auto-updater state (GitHub Releases)
+  // Bedrock Edition state
+  const [bedrockStatus, setBedrockStatus] = useState<BedrockStatus | null>(
+    null
+  );
+  const [checkingBedrock, setCheckingBedrock] = useState(false);
+  const [launchingBedrock, setLaunchingBedrock] = useState(false);
+
+  // Auto-updater state (GitHub Releases silent in-place updater)
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] =
+    useState<UpdateProgressEvent | null>(null);
+  const [showClientId, setShowClientId] = useState(false);
 
   // HUD editor selected module
   const [selectedHudId, setSelectedHudId] = useState<string | null>("keystrokes");
@@ -175,7 +205,7 @@ export default function App() {
   const [newProfileLoader, setNewProfileLoader] = useState<"fabric" | "vanilla">("fabric");
   const [newProfileName, setNewProfileName] = useState("");
 
-  // Mods & Shaders Explorer
+  // Mods & Shaders Explorer + Instant Instance Shader Manager
   const [modSubTab, setModSubTab] = useState<ModSubTab>("core");
   const [selectedCategory, setSelectedCategory] =
     useState<ModCategory>("Todos");
@@ -183,6 +213,15 @@ export default function App() {
   const [modResults, setModResults] = useState<ModrinthModInfo[]>([]);
   const [shaderResults, setShaderResults] = useState<ModrinthModInfo[]>([]);
   const [searchingMods, setSearchingMods] = useState(false);
+  const [installedShaders, setInstalledShaders] = useState<string[]>([]);
+  const [activeShaderFile, setActiveShaderFileState] = useState<string | null>(
+    null
+  );
+  const [installingShaderSlug, setInstallingShaderSlug] = useState<
+    string | null
+  >(null);
+  const fetchedModsVersionRef = useRef<string | null>(null);
+  const fetchedShadersVersionRef = useRef<string | null>(null);
 
   // Minimal notifications (never uses browser alerts)
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
@@ -206,7 +245,7 @@ export default function App() {
       setAccountsStore(payload.accounts);
       setJavaList(payload.javaInstallations);
       setColdStartMs(payload.coldStartMs);
-      setAppVersion(payload.appVersion || "0.6.0");
+      setAppVersion(payload.appVersion || "0.7.0");
       if (payload.accounts.accounts.length === 0 && !guestBypassedRef.current) {
         setShowAuthScreen(true);
       }
@@ -237,6 +276,12 @@ export default function App() {
           if (active) setUpdateInfo(res);
         })
         .catch(() => {});
+      // Background non-blocking Bedrock Edition detection
+      void detectBedrockEdition()
+        .then((res) => {
+          if (active) setBedrockStatus(res);
+        })
+        .catch(() => {});
     });
 
     let unlistenProgress: (() => void) | null = null;
@@ -244,6 +289,13 @@ export default function App() {
       if (active) setLaunchStage(stage);
     }).then((fn) => {
       unlistenProgress = fn;
+    });
+
+    let unlistenUpdateProgress: (() => void) | null = null;
+    void listenUpdateProgress((ev) => {
+      if (active) setUpdateProgress(ev);
+    }).then((fn) => {
+      unlistenUpdateProgress = fn;
     });
 
     let unlistenGameLog: (() => void) | null = null;
@@ -262,6 +314,9 @@ export default function App() {
           ? prev
           : null
       );
+      if (closeOnLaunchRef.current) {
+        void setWindowMinimized(false);
+      }
       const codeLabel =
         ev.exitCode !== null && ev.exitCode !== undefined
           ? ` (código ${ev.exitCode})`
@@ -283,10 +338,15 @@ export default function App() {
     return () => {
       active = false;
       if (unlistenProgress) unlistenProgress();
+      if (unlistenUpdateProgress) unlistenUpdateProgress();
       if (unlistenGameLog) unlistenGameLog();
       if (unlistenGameExited) unlistenGameExited();
     };
   }, []);
+
+  useEffect(() => {
+    closeOnLaunchRef.current = state.closeOnLaunch;
+  }, [state.closeOnLaunch]);
 
   useEffect(() => {
     if (consoleOpen) {
@@ -322,6 +382,38 @@ export default function App() {
       state.profiles[0],
     [state.profiles, state.activeProfileId]
   );
+
+  // Refresh installed shaderpacks whenever Mods tab or active profile changes
+  useEffect(() => {
+    if (tab !== "mods") return;
+    let active = true;
+    void listInstalledShaders(activeProfile.id)
+      .then((list) => {
+        if (active) setInstalledShaders(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tab, activeProfile.id]);
+
+  // Auto-fetch popular Fabric mods & Iris shaders when entering those sub-tabs
+  useEffect(() => {
+    if (tab !== "mods") return;
+    if (
+      modSubTab === "browse" &&
+      fetchedModsVersionRef.current !== activeProfile.mcVersion
+    ) {
+      fetchedModsVersionRef.current = activeProfile.mcVersion;
+      void runModrinthSearch("", "mod");
+    } else if (
+      modSubTab === "shaders" &&
+      fetchedShadersVersionRef.current !== activeProfile.mcVersion
+    ) {
+      fetchedShadersVersionRef.current = activeProfile.mcVersion;
+      void runModrinthSearch("", "shader");
+    }
+  }, [tab, modSubTab, activeProfile.mcVersion]);
 
   const activeAccount = useMemo(
     () =>
@@ -478,26 +570,161 @@ export default function App() {
     notify(`Módulo "${slug}" atualizado.`, "info");
   };
 
-  const handleShaderChange = (shaderId: string) => {
+  const handleShaderChange = async (shaderId: string) => {
+    if (shaderId === "none") {
+      await handleSelectShaderFile(null);
+      return;
+    }
+    await handleInstallShaderNow(shaderId);
+  };
+
+  const handleInstallShaderNow = async (slug: string) => {
+    if (installingShaderSlug) return;
+    setInstallingShaderSlug(slug);
+    try {
+      const res = await installShaderNow(
+        activeProfile.id,
+        slug,
+        activeProfile.mcVersion
+      );
+      setActiveShaderFileState(res.filename);
+      updateState((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) => {
+          if (p.id !== activeProfile.id) return p;
+          const needsIris = !p.enabledMods.includes("iris");
+          return {
+            ...p,
+            activeShader: slug,
+            enabledMods: needsIris ? [...p.enabledMods, "iris"] : p.enabledMods,
+          };
+        }),
+      }));
+      const refreshed = await listInstalledShaders(activeProfile.id).catch(
+        () => installedShaders
+      );
+      setInstalledShaders(refreshed);
+      notify(
+        `Shader "${res.filename}" baixado e ativado no Iris!`,
+        "success"
+      );
+    } catch (err) {
+      notify(formatErr(err, "Falha ao baixar e ativar shader."), "warn");
+    } finally {
+      setInstallingShaderSlug(null);
+    }
+  };
+
+  const handleSelectShaderFile = async (filename: string | null) => {
+    try {
+      await setActiveShaderFile(activeProfile.id, filename);
+      setActiveShaderFileState(filename);
+      updateState((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) => {
+          if (p.id !== activeProfile.id) return p;
+          if (!filename) {
+            return { ...p, activeShader: null };
+          }
+          const needsIris = !p.enabledMods.includes("iris");
+          return {
+            ...p,
+            activeShader: filename,
+            enabledMods: needsIris ? [...p.enabledMods, "iris"] : p.enabledMods,
+          };
+        }),
+      }));
+      notify(
+        filename
+          ? `Shader "${filename}" ativado no Iris.`
+          : "Shaders desativados (FPS Máximo).",
+        "success"
+      );
+    } catch (err) {
+      notify(formatErr(err, "Falha ao alterar shader ativo."), "warn");
+    }
+  };
+
+  const handleRemoveShader = async (filename: string) => {
+    try {
+      await removeShader(activeProfile.id, filename);
+      const refreshed = await listInstalledShaders(activeProfile.id).catch(
+        () => installedShaders.filter((f) => f !== filename)
+      );
+      setInstalledShaders(refreshed);
+      if (
+        activeShaderFile === filename ||
+        activeProfile.activeShader === filename
+      ) {
+        setActiveShaderFileState(null);
+        updateState((prev) => ({
+          ...prev,
+          profiles: prev.profiles.map((p) =>
+            p.id === activeProfile.id ? { ...p, activeShader: null } : p
+          ),
+        }));
+      }
+      notify(`Shader "${filename}" removido.`, "info");
+    } catch (err) {
+      notify(formatErr(err, "Falha ao remover shader."), "warn");
+    }
+  };
+
+  const handleRefreshBedrock = async () => {
+    setCheckingBedrock(true);
+    try {
+      const res = await detectBedrockEdition();
+      setBedrockStatus(res);
+      notify(
+        res.installed
+          ? `Minecraft Bedrock detectado (v${res.version ?? "Windows"}).`
+          : "Minecraft Bedrock não foi encontrado neste PC.",
+        res.installed ? "success" : "info"
+      );
+    } catch (err) {
+      notify(formatErr(err, "Falha ao verificar Minecraft Bedrock."), "warn");
+    } finally {
+      setCheckingBedrock(false);
+    }
+  };
+
+  const handleLaunchBedrock = async () => {
+    if (launchingBedrock) return;
+    setLaunchingBedrock(true);
+    try {
+      const msg = await launchBedrockEdition();
+      if (state.closeOnLaunch) {
+        void setWindowMinimized(true);
+      }
+      notify(msg || "Minecraft: Bedrock Edition iniciado!", "success");
+    } catch (err) {
+      notify(
+        formatErr(err, "Erro ao iniciar Minecraft: Bedrock Edition."),
+        "warn"
+      );
+    } finally {
+      setLaunchingBedrock(false);
+    }
+  };
+
+  const handleOpenBedrockFolder = async () => {
+    try {
+      await openBedrockFolder();
+    } catch (err) {
+      notify(formatErr(err, "Erro ao abrir pasta com.mojang."), "warn");
+    }
+  };
+
+  const handleResetHudPositions = () => {
+    const defaults = getDefaultCache().hud.modules;
     updateState((prev) => ({
       ...prev,
-      profiles: prev.profiles.map((p) => {
-        if (p.id !== activeProfile.id) return p;
-        const needsIris =
-          shaderId !== "none" && !p.enabledMods.includes("iris");
-        return {
-          ...p,
-          activeShader: shaderId === "none" ? null : shaderId,
-          enabledMods: needsIris ? [...p.enabledMods, "iris"] : p.enabledMods,
-        };
-      }),
+      hud: {
+        ...prev.hud,
+        modules: defaults,
+      },
     }));
-    notify(
-      shaderId === "none"
-        ? "Shaders desativados."
-        : "Shader selecionado (Iris habilitado).",
-      "success"
-    );
+    notify("Posições padrão do HUD restauradas.", "success");
   };
 
   const handleLaunch = async () => {
@@ -525,6 +752,9 @@ export default function App() {
           ...prev.slice(-149),
           `[Velox] Minecraft iniciado (PID ${report.launchedPid}).`,
         ]);
+        if (state.closeOnLaunch) {
+          void setWindowMinimized(true);
+        }
       }
       notify(report.message, report.readyToLaunch ? "success" : "warn");
       if (report.authMode === "none") {
@@ -636,16 +866,21 @@ export default function App() {
   const handleApplyUpdate = async () => {
     if (!updateInfo?.downloadUrl || applyingUpdate) return;
     setApplyingUpdate(true);
-    notify("Baixando atualização do GitHub Releases...", "info");
+    setUpdateProgress(null);
+    notify(
+      "Baixando atualização silenciosa do GitHub Releases (sem janela de desinstalação)...",
+      "info"
+    );
     try {
       const msg = await applyUpdate(
         updateInfo.downloadUrl,
-        updateInfo.assetName ?? "VeloxMC-setup.exe"
+        updateInfo.assetName ?? "velox-mc-launcher.exe"
       );
       notify(msg, "success");
     } catch (err) {
       notify(formatErr(err, "Erro ao aplicar atualização."), "warn");
       setApplyingUpdate(false);
+      setUpdateProgress(null);
     }
   };
 
@@ -719,7 +954,6 @@ export default function App() {
     kind: "mod" | "shader" = "mod"
   ) => {
     const q = queryText.trim();
-    if (!q) return;
     setSearchingMods(true);
     try {
       const hits = await searchModrinthMods(q, activeProfile.mcVersion, kind);
@@ -931,14 +1165,67 @@ export default function App() {
             )}
           </div>
 
+          {/* Minecraft Edition Switcher (Java | Bedrock) */}
+          <div className="space-y-1">
+            <p className="px-1 text-[9px] font-bold uppercase tracking-[0.18em] text-zinc-500">
+              Edição
+            </p>
+            <div className="grid grid-cols-2 gap-1.5 border-2 border-[#0e0e13] bg-[#101016] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setEdition("java");
+                  setTab("home");
+                }}
+                className={`flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                  edition === "java"
+                    ? "mc-btn-purple text-white"
+                    : "mc-stone-btn text-zinc-300"
+                }`}
+              >
+                <PixelGrassIcon className="h-3.5 w-3.5 shrink-0" />
+                Java
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEdition("bedrock");
+                  setTab("home");
+                }}
+                className={`flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                  edition === "bedrock"
+                    ? "mc-btn-purple text-white"
+                    : "mc-stone-btn text-zinc-300"
+                }`}
+              >
+                <PixelStoneIcon className="h-3.5 w-3.5 shrink-0" />
+                Bedrock
+              </button>
+            </div>
+          </div>
+
           {/* Minecraft Beveled Navigation Buttons */}
           <nav className="space-y-1.5 pt-1">
             {navItems.map((item) => {
-              const active = tab === item.id;
+              const active =
+                tab === item.id &&
+                (edition === "java" ||
+                  item.id === "home" ||
+                  item.id === "accounts" ||
+                  item.id === "settings");
               return (
                 <button
                   key={item.id}
-                  onClick={() => setTab(item.id)}
+                  onClick={() => {
+                    if (
+                      item.id !== "home" &&
+                      item.id !== "accounts" &&
+                      item.id !== "settings"
+                    ) {
+                      setEdition("java");
+                    }
+                    setTab(item.id);
+                  }}
                   className={`flex w-full items-center gap-3 px-3 py-2 text-[13px] font-bold cursor-pointer ${
                     active
                       ? "mc-btn-purple text-white"
@@ -946,7 +1233,11 @@ export default function App() {
                   }`}
                 >
                   {item.icon}
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">
+                    {item.id === "home" && edition === "bedrock"
+                      ? "Bedrock"
+                      : item.label}
+                  </span>
                 </button>
               );
             })}
@@ -966,27 +1257,50 @@ export default function App() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Game Bar */}
         <header className="flex h-12 shrink-0 items-center justify-between border-b-2 border-[#0c0c11] bg-[#212128] px-5">
-          <div className="flex items-center gap-3 text-xs">
-            <span className="inline-flex items-center gap-1.5 border border-[#32323e] bg-[#1a1a20] px-2.5 py-1 font-semibold text-zinc-200">
-              <PixelGrassIcon className="h-3.5 w-3.5" />
-              {activeProfile.name}
-            </span>
-            <span className="hidden sm:inline text-zinc-400">
-              Fabric {activeProfile.loaderVersion} ·{" "}
-              {activeProfile.enabledMods.length} módulos · Java 21
-            </span>
+          <div className="flex min-w-0 items-center gap-3 text-xs">
+            {edition === "bedrock" ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 border border-[#32323e] bg-[#1a1a20] px-2.5 py-1 font-semibold text-zinc-200">
+                  <PixelStoneIcon className="h-3.5 w-3.5" />
+                  Minecraft: Bedrock Edition
+                </span>
+                <span className="hidden sm:inline truncate text-zinc-400">
+                  {bedrockStatus?.installed
+                    ? `Windows · v${bedrockStatus.version ?? "Instalado"}`
+                    : "Microsoft Store (Windows 10/11)"}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 border border-[#32323e] bg-[#1a1a20] px-2.5 py-1 font-semibold text-zinc-200">
+                  <PixelGrassIcon className="h-3.5 w-3.5" />
+                  {activeProfile.name}
+                </span>
+                <span className="hidden sm:inline truncate text-zinc-400">
+                  {activeProfile.loader === "vanilla"
+                    ? "Vanilla"
+                    : `Fabric ${activeProfile.loaderVersion}`}{" "}
+                  · {activeProfile.enabledMods.length} módulos · MC{" "}
+                  {activeProfile.mcVersion}
+                </span>
+              </>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
               <button
                 onClick={() => void handleApplyUpdate()}
                 disabled={applyingUpdate}
-                className="mc-btn-purple flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-white cursor-pointer disabled:opacity-60"
+                className="mc-btn-purple flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-white cursor-pointer disabled:opacity-75"
               >
                 <Download className="h-3.5 w-3.5" />
                 {applyingUpdate
-                  ? "Atualizando..."
+                  ? updateProgress
+                    ? updateProgress.percent >= 100
+                      ? "Reiniciando..."
+                      : `Baixando ${updateProgress.percent}%...`
+                    : "Baixando..."
                   : `Atualizar v${updateInfo.latestVersion}`}
               </button>
             )}
@@ -1003,7 +1317,186 @@ export default function App() {
 
         {/* Scrollable Workspace (strictly zero horizontal scroll) */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[#1a1a20] p-5">
-          {tab === "home" && (
+          {tab === "home" && edition === "bedrock" && (
+            <div className="vx-screen-fade mx-auto flex max-w-[1060px] flex-col gap-5">
+              {/* BEDROCK EDITION HERO BANNER */}
+              <section className="relative overflow-hidden border-2 border-[#0b0b10] bg-[#14121d] shadow-xl">
+                <img
+                  src="/assets/velox-hero.jpg"
+                  alt="Minecraft Bedrock Edition"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-75"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(16,13,26,0.88)_0%,rgba(16,13,26,0.52)_55%,rgba(16,13,26,0.85)_100%)]" />
+
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-5 p-6">
+                  <div className="flex flex-col items-start gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="border border-[#8a3dff] bg-[#2a154d] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#e2c7ff]">
+                        Windows 10 / 11
+                      </span>
+                      {bedrockStatus?.installed ? (
+                        <span className="inline-flex items-center gap-1.5 border border-[#1d5e1f] bg-[#162918] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#78f07a]">
+                          <span className="h-1.5 w-1.5 bg-[#38b33a]" />
+                          Instalado · v{bedrockStatus.version ?? "Oficial"}
+                        </span>
+                      ) : (
+                        <span className="border border-[#6b4d16] bg-[#292011] px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+                          {checkingBedrock
+                            ? "Verificando..."
+                            : "Não detectado"}
+                        </span>
+                      )}
+                    </div>
+                    <VeloxWordmark size="md" />
+                    <div className="max-w-lg border-l-4 border-[#38b33a] bg-[#161422]/85 px-3.5 py-2">
+                      <h1 className="mc-font text-lg font-black text-white">
+                        Minecraft:{" "}
+                        <span className="text-[#78f07a]">Bedrock Edition</span>
+                      </h1>
+                      <p className="mt-0.5 text-xs text-zinc-300">
+                        Inicie o Minecraft for Windows oficial com Discord Rich
+                        Presence e acesso em 1 clique à pasta{" "}
+                        <code className="text-[#c49bff]">com.mojang</code> para
+                        mundos, texturas e addons.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Quick Switch Back to Java */}
+                  <div className="mc-panel-dark flex flex-col gap-2 p-4 min-w-[210px]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      Status da Instalação
+                    </span>
+                    <p className="mc-font text-sm font-black text-white">
+                      {bedrockStatus?.installed
+                        ? `v${bedrockStatus.version ?? "Pronto"}`
+                        : "Microsoft Store"}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      {bedrockStatus?.installed
+                        ? "Pronto para jogar via protocolo minecraft://"
+                        : "Instale o Minecraft for Windows pela Microsoft Store."}
+                    </p>
+                    {!bedrockStatus?.installed && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void openExternalUrl(
+                            "ms-windows-store://pdp/?ProductId=9NBLGGH2JHXJ"
+                          )
+                        }
+                        className="mc-btn-purple mt-1 flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Abrir Microsoft Store
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* BEDROCK LAUNCH BAR */}
+              <section className="mc-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="flex items-center gap-2.5 border-2 border-[#0e0e13] bg-[#1a1a20] px-3.5 py-2">
+                  <PixelStoneIcon className="h-5 w-5" />
+                  <div className="text-left">
+                    <div className="text-xs font-bold text-white leading-tight">
+                      Minecraft for Windows
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {bedrockStatus?.installed
+                        ? `Bedrock ${bedrockStatus.version ?? "Oficial"}`
+                        : "Não instalado"}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleLaunchBedrock()}
+                  disabled={launchingBedrock || !bedrockStatus?.installed}
+                  className="mc-btn-play mc-font flex min-w-[260px] flex-1 items-center justify-center gap-3 px-8 py-3 text-xl font-black uppercase text-white sm:flex-none cursor-pointer disabled:opacity-50"
+                >
+                  {launchingBedrock ? (
+                    <RefreshCw className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <PixelCreeperBadge className="h-5 w-5" />
+                  )}
+                  <span>
+                    {launchingBedrock ? "Iniciando..." : "JOGAR BEDROCK"}
+                  </span>
+                  {!launchingBedrock && <PixelCreeperBadge className="h-5 w-5" />}
+                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenBedrockFolder()}
+                    title="Abrir pasta com.mojang no Explorer"
+                    className="mc-stone-btn flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold text-zinc-200 cursor-pointer"
+                  >
+                    <FolderOpen className="h-4 w-4 text-[#b482ff]" />
+                    Abrir pasta com.mojang
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshBedrock()}
+                    disabled={checkingBedrock}
+                    title="Verificar instalação novamente"
+                    className="mc-stone-btn p-2.5 text-zinc-200 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-4 w-4 ${
+                        checkingBedrock ? "animate-spin" : ""
+                      }`}
+                    />
+                  </button>
+                </div>
+              </section>
+
+              {/* BEDROCK FOLDERS & INFO CARDS */}
+              <section className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div className="mc-panel p-4 space-y-1">
+                  <span className="bg-[#38b33a] px-2 py-0.5 text-[10px] font-black uppercase text-white">
+                    Mundos
+                  </span>
+                  <h3 className="mc-font pt-1.5 text-sm font-black text-white">
+                    minecraftWorlds
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Faça backup ou importe mapas Bedrock direto pela pasta{" "}
+                    <code className="text-[#c49bff]">com.mojang</code>.
+                  </p>
+                </div>
+                <div className="mc-panel p-4 space-y-1">
+                  <span className="bg-[#8a3dff] px-2 py-0.5 text-[10px] font-black uppercase text-white">
+                    Texturas
+                  </span>
+                  <h3 className="mc-font pt-1.5 text-sm font-black text-white">
+                    resource_packs
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Instale pacotes de texturas, RTX/Vibrant Visuals e UI packs
+                    sem precisar caçar diretórios do AppData.
+                  </p>
+                </div>
+                <div className="mc-panel p-4 space-y-1">
+                  <span className="bg-[#4f46e5] px-2 py-0.5 text-[10px] font-black uppercase text-white">
+                    Addons
+                  </span>
+                  <h3 className="mc-font pt-1.5 text-sm font-black text-white">
+                    behavior_packs
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Gerencie behavior packs e scripts de addons com suporte a
+                    Discord Rich Presence integrado.
+                  </p>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {tab === "home" && edition === "java" && (
             <div className="vx-screen-fade mx-auto flex max-w-[1060px] flex-col gap-5">
               {/* HERO BANNER WITH PORTAL FORTRESS ART + RIGHT PROFILE CARD */}
               <section className="relative overflow-hidden border-2 border-[#0b0b10] bg-[#14121d] shadow-xl">
@@ -1627,11 +2120,17 @@ export default function App() {
 
                   {modSubTab === "browse" && (
                     <>
+                      {searchingMods && modResults.length === 0 && (
+                        <div className="mc-panel-dark p-8 text-center text-xs text-zinc-400">
+                          Carregando mods populares no Modrinth para MC{" "}
+                          {activeProfile.mcVersion}...
+                        </div>
+                      )}
                       {modResults.length === 0 && !searchingMods && (
                         <div className="mc-panel-dark p-8 text-center text-xs text-zinc-400">
-                          Digite um mod na barra acima e clique em{" "}
-                          <strong className="text-white">Buscar</strong> para
-                          pesquisar direto na API oficial do Modrinth.
+                          Nenhum mod encontrado. Digite na barra acima e clique
+                          em <strong className="text-white">Buscar</strong> para
+                          pesquisar no Modrinth.
                         </div>
                       )}
                       {modResults.map((hit) => {
@@ -1686,87 +2185,234 @@ export default function App() {
                   )}
 
                   {modSubTab === "shaders" && (
-                    <div className="space-y-2.5">
-                      {SHADER_PRESETS.map((sh) => {
-                        const selected =
-                          (activeProfile.activeShader ?? "none") === sh.id;
-                        return (
+                    <div className="space-y-4">
+                      {/* Installed Shaderpacks in Instance */}
+                      <div className="mc-panel p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="mc-font text-xs font-black uppercase text-white">
+                              Shaders Instalados na Instância (
+                              {installedShaders.length})
+                            </h3>
+                            <p className="text-[11px] text-zinc-400">
+                              Arquivos <code className="text-[#c49bff]">.zip</code>{" "}
+                              em <code className="text-zinc-300">shaderpacks/</code>{" "}
+                              · alterações gravam direto em{" "}
+                              <code className="text-zinc-300">
+                                config/iris.properties
+                              </code>
+                            </p>
+                          </div>
                           <button
-                            key={sh.id}
-                            onClick={() => handleShaderChange(sh.id)}
-                            className={`flex w-full items-center justify-between border-2 p-3.5 text-left cursor-pointer ${
-                              selected
-                                ? "border-[#8a3dff] bg-[#241c38]"
-                                : "mc-panel"
+                            type="button"
+                            onClick={() => void handleSelectShaderFile(null)}
+                            className={`px-3 py-1.5 text-[11px] font-bold cursor-pointer ${
+                              !activeProfile.activeShader && !activeShaderFile
+                                ? "mc-btn-purple text-white"
+                                : "mc-stone-btn text-zinc-200"
                             }`}
                           >
-                            <div>
-                              <p className="mc-font text-sm font-black text-white">
-                                {sh.label}
-                              </p>
-                              <p className="text-xs text-zinc-400">
-                                Baixado automaticamente do Modrinth e pré-ativado no Iris
-                              </p>
-                            </div>
-                            <span
-                              className={`px-2.5 py-1 text-[11px] font-bold ${
-                                selected
-                                  ? "bg-[#8a3dff] text-white"
-                                  : "bg-[#1a1a20] text-zinc-300"
-                              }`}
-                            >
-                              {selected ? "Selecionado" : sh.tag}
-                            </span>
+                            Desativar Shaders (FPS Máximo)
                           </button>
-                        );
-                      })}
+                        </div>
 
-                      {shaderResults.length > 0 && (
-                        <div className="space-y-2 pt-2">
-                          <p className="text-xs font-bold uppercase text-zinc-400">
-                            Resultados do Modrinth (Iris)
-                          </p>
-                          {shaderResults.map((hit) => {
-                            const selected = activeProfile.activeShader === hit.slug;
+                        {installedShaders.length === 0 ? (
+                          <div className="mc-panel-dark p-3 text-center text-xs text-zinc-400">
+                            Nenhum shader instalado ainda nesta instância.
+                            Clique em{" "}
+                            <strong className="text-white">
+                              Baixar & Ativar
+                            </strong>{" "}
+                            em qualquer shader abaixo.
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {installedShaders.map((filename) => {
+                              const isActiveFile =
+                                activeShaderFile === filename ||
+                                activeProfile.activeShader === filename;
+                              return (
+                                <div
+                                  key={filename}
+                                  className={`flex items-center justify-between gap-3 border-2 px-3 py-2 ${
+                                    isActiveFile
+                                      ? "border-[#8a3dff] bg-[#241c38]"
+                                      : "border-[#0e0e13] bg-[#1a1a22]"
+                                  }`}
+                                >
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <Sparkles className="h-4 w-4 shrink-0 text-[#b482ff]" />
+                                    <span className="truncate font-mono text-xs font-semibold text-white">
+                                      {filename}
+                                    </span>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleSelectShaderFile(filename)
+                                      }
+                                      className={`px-3 py-1 text-[11px] font-bold cursor-pointer ${
+                                        isActiveFile
+                                          ? "mc-btn-play text-white"
+                                          : "mc-btn-purple text-white"
+                                      }`}
+                                    >
+                                      {isActiveFile ? "Ativo" : "Ativar"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleRemoveShader(filename)
+                                      }
+                                      title={`Remover ${filename}`}
+                                      className="mc-stone-btn p-1.5 text-zinc-300 hover:text-red-400 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Curated Iris Shader Presets */}
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold uppercase text-zinc-400">
+                          Presets Recomendados
+                        </p>
+                        {SHADER_PRESETS.filter((sh) => sh.id !== "none").map(
+                          (sh) => {
+                            const selected =
+                              activeProfile.activeShader === sh.id;
+                            const isDownloading =
+                              installingShaderSlug === sh.id;
                             return (
                               <div
-                                key={hit.slug}
-                                className="mc-panel flex items-center gap-3.5 p-3"
+                                key={sh.id}
+                                className={`flex items-center justify-between gap-3 border-2 p-3.5 ${
+                                  selected
+                                    ? "mc-panel-highlight"
+                                    : "mc-panel"
+                                }`}
                               >
-                                {hit.iconUrl ? (
-                                  <img
-                                    src={hit.iconUrl}
-                                    alt={hit.title}
-                                    className="h-11 w-11 shrink-0 border-2 border-[#0e0e13] bg-[#15151b] object-cover"
-                                  />
-                                ) : (
-                                  <div className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-[#0e0e13] bg-[#1a1a20] text-[10px] font-bold">
-                                    IRIS
-                                  </div>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <h3 className="truncate text-sm font-bold text-white">
-                                    {hit.title}
-                                  </h3>
-                                  <p className="truncate text-xs text-zinc-400">
-                                    {hit.description}
+                                <div className="min-w-0">
+                                  <p className="mc-font text-sm font-black text-white">
+                                    {sh.label}
+                                  </p>
+                                  <p className="text-xs text-zinc-400">
+                                    {sh.tag} · Baixa o .zip imediatamente na
+                                    instância e ativa no Iris
                                   </p>
                                 </div>
                                 <button
-                                  onClick={() => handleShaderChange(hit.slug)}
-                                  className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                                  type="button"
+                                  disabled={installingShaderSlug !== null}
+                                  onClick={() => void handleShaderChange(sh.id)}
+                                  className={`flex shrink-0 items-center gap-1.5 px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-60 ${
                                     selected
                                       ? "mc-btn-play text-white"
                                       : "mc-btn-purple text-white"
                                   }`}
                                 >
-                                  {selected ? "Ativo" : "Usar Shader"}
+                                  {isDownloading ? (
+                                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                                  ) : selected ? (
+                                    <Check className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Download className="h-3.5 w-3.5" />
+                                  )}
+                                  {isDownloading
+                                    ? "Baixando..."
+                                    : selected
+                                    ? "Ativo"
+                                    : "Baixar & Ativar"}
                                 </button>
                               </div>
                             );
-                          })}
+                          }
+                        )}
+                      </div>
+
+                      {/* Live Modrinth Shaders Catalog */}
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-bold uppercase text-zinc-400">
+                            Shaders Populares do Modrinth (Iris · MC{" "}
+                            {activeProfile.mcVersion})
+                          </p>
+                          {searchingMods && (
+                            <span className="text-[11px] text-[#c49bff]">
+                              Carregando catálogo...
+                            </span>
+                          )}
                         </div>
-                      )}
+                        {shaderResults.length === 0 && !searchingMods && (
+                          <div className="mc-panel-dark p-5 text-center text-xs text-zinc-400">
+                            Use a barra de busca acima para encontrar qualquer
+                            shader Iris no Modrinth.
+                          </div>
+                        )}
+                        {shaderResults.map((hit) => {
+                          const selected =
+                            activeProfile.activeShader === hit.slug;
+                          const isDownloading =
+                            installingShaderSlug === hit.slug;
+                          return (
+                            <div
+                              key={hit.slug}
+                              className="mc-panel flex items-center gap-3.5 p-3"
+                            >
+                              {hit.iconUrl ? (
+                                <img
+                                  src={hit.iconUrl}
+                                  alt={hit.title}
+                                  className="h-11 w-11 shrink-0 border-2 border-[#0e0e13] bg-[#15151b] object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-[#0e0e13] bg-[#1a1a20] text-[10px] font-bold">
+                                  IRIS
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <h3 className="truncate text-sm font-bold text-white">
+                                  {hit.title}
+                                </h3>
+                                <p className="truncate text-xs text-zinc-400">
+                                  {hit.description}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={installingShaderSlug !== null}
+                                onClick={() =>
+                                  void handleInstallShaderNow(hit.slug)
+                                }
+                                className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60 ${
+                                  selected
+                                    ? "mc-btn-play text-white"
+                                    : "mc-btn-purple text-white"
+                                }`}
+                              >
+                                {isDownloading ? (
+                                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                                ) : selected ? (
+                                  <Check className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Download className="h-3.5 w-3.5" />
+                                )}
+                                {isDownloading
+                                  ? "Baixando..."
+                                  : selected
+                                  ? "Ativo"
+                                  : "Baixar & Ativar"}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1897,17 +2543,27 @@ export default function App() {
 
           {tab === "hud" && (
             <div className="vx-screen-fade mx-auto max-w-[1060px] space-y-5">
-              <div>
-                <h2 className="mc-font text-xl font-black uppercase text-white">
-                  Client & HUD
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Módulos salvos automaticamente em{" "}
-                  <code className="text-[#c49bff]">
-                    config/velox-client.json
-                  </code>
-                  .
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="mc-font text-xl font-black uppercase text-white">
+                    Client & HUD
+                  </h2>
+                  <p className="text-xs text-zinc-400">
+                    Módulos salvos automaticamente em{" "}
+                    <code className="text-[#c49bff]">
+                      config/velox-client.json
+                    </code>
+                    .
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetHudPositions}
+                  className="mc-stone-btn flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-zinc-200 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 text-[#b482ff]" />
+                  Resetar posições
+                </button>
               </div>
 
               <HudPreview
@@ -2088,7 +2744,7 @@ export default function App() {
                 </p>
               </div>
 
-              {/* Auto-Updater Card (GitHub Releases) */}
+              {/* Auto-Updater Card (GitHub Releases — Silent In-Place Update) */}
               <div className="mc-panel p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -2096,18 +2752,23 @@ export default function App() {
                       Atualizações Automáticas (GitHub Releases)
                     </h3>
                     <p className="text-[11px] text-zinc-400">
-                      Versão instalada: <strong className="text-white">v{appVersion}</strong>
+                      Versão instalada:{" "}
+                      <strong className="text-white">v{appVersion}</strong>
                       {updateInfo
                         ? updateInfo.updateAvailable
                           ? ` · Nova versão v${updateInfo.latestVersion} disponível!`
                           : " · Atualizado"
                         : ""}
                     </p>
+                    <p className="mt-0.5 text-[10px] text-zinc-500">
+                      Atualização silenciosa no local — baixa e reinicia
+                      automaticamente sem janela de desinstalação.
+                    </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => void handleCheckUpdatesNow()}
-                      disabled={checkingUpdate}
+                      disabled={checkingUpdate || applyingUpdate}
                       className="mc-stone-btn px-3.5 py-2 text-xs font-bold text-zinc-100 cursor-pointer disabled:opacity-60"
                     >
                       {checkingUpdate ? "Verificando..." : "Verificar Agora"}
@@ -2116,17 +2777,47 @@ export default function App() {
                       <button
                         onClick={() => void handleApplyUpdate()}
                         disabled={applyingUpdate}
-                        className="mc-btn-purple px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60"
+                        className="mc-btn-purple px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-75"
                       >
-                        {applyingUpdate ? "Baixando..." : "Atualizar Agora"}
+                        {applyingUpdate
+                          ? updateProgress
+                            ? updateProgress.percent >= 100
+                              ? "Reiniciando..."
+                              : `Baixando ${updateProgress.percent}%...`
+                            : "Baixando..."
+                          : "Atualizar Agora"}
                       </button>
                     )}
                   </div>
                 </div>
+
+                {applyingUpdate && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-[#c49bff]">
+                      <span>
+                        {updateProgress && updateProgress.percent >= 100
+                          ? "Aplicando atualização e reiniciando..."
+                          : "Baixando nova versão silenciosamente..."}
+                      </span>
+                      <span>{updateProgress?.percent ?? 0}%</span>
+                    </div>
+                    <div className="h-2.5 w-full border-2 border-[#0e0e13] bg-[#14141a]">
+                      <div
+                        className="h-full bg-[#8a3dff] transition-all duration-150"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.max(4, updateProgress?.percent ?? 4)
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="mc-panel p-5 space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <MicrosoftMark />
                     <div>
@@ -2138,26 +2829,55 @@ export default function App() {
                       </p>
                     </div>
                   </div>
-                  <button
-                    onClick={() => openAuthModal("microsoft")}
-                    className="mc-btn-purple px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
-                  >
-                    Abrir Login
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateState((prev) => ({
+                          ...prev,
+                          azureClientId: DEFAULT_AZURE_CLIENT_ID,
+                        }));
+                        notify("Azure Client ID padrão restaurado.", "info");
+                      }}
+                      className="mc-stone-btn px-2.5 py-2 text-[11px] font-bold text-zinc-300 cursor-pointer"
+                    >
+                      Padrão
+                    </button>
+                    <button
+                      onClick={() => openAuthModal("microsoft")}
+                      className="mc-btn-purple px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
+                    >
+                      Abrir Login
+                    </button>
+                  </div>
                 </div>
 
-                <input
-                  type="password"
-                  value={state.azureClientId}
-                  onChange={(e) =>
-                    updateState((prev) => ({
-                      ...prev,
-                      azureClientId: e.target.value,
-                    }))
-                  }
-                  placeholder="Client ID configurado"
-                  className="w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-[#8a3dff]"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type={showClientId ? "text" : "password"}
+                    value={state.azureClientId}
+                    onChange={(e) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        azureClientId: e.target.value,
+                      }))
+                    }
+                    placeholder="Client ID configurado"
+                    className="w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-[#8a3dff]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowClientId((v) => !v)}
+                    title={showClientId ? "Ocultar ID" : "Mostrar ID"}
+                    className="mc-stone-btn p-2 text-zinc-300 cursor-pointer"
+                  >
+                    {showClientId ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div className="mc-panel p-5 space-y-4">
@@ -2205,6 +2925,10 @@ export default function App() {
                             p.id === activeProfile.id ? { ...p, jvmPreset } : p
                           ),
                         }));
+                        notify(
+                          `Preset JVM alterado para ${jvmPreset.toUpperCase()}.`,
+                          "info"
+                        );
                       }}
                       className="mt-1.5 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
                     >
@@ -2222,12 +2946,14 @@ export default function App() {
                     </label>
                     <select
                       value={state.javaPath ?? ""}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextPath = e.target.value;
                         updateState((prev) => ({
                           ...prev,
-                          javaPath: e.target.value,
-                        }))
-                      }
+                          javaPath: nextPath,
+                        }));
+                        notify("Instalação Java atualizada.", "info");
+                      }}
                       className="mt-1.5 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
                     >
                       {javaList.length > 0 ? (
@@ -2243,6 +2969,35 @@ export default function App() {
                       )}
                     </select>
                   </div>
+                </div>
+
+                {/* Minimize launcher on game launch (working closeOnLaunch) */}
+                <div className="mc-panel-dark flex items-center justify-between p-3.5">
+                  <div>
+                    <p className="text-xs font-bold text-white">
+                      Minimizar launcher ao iniciar o jogo
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      Minimiza a janela do Velox MC quando o Minecraft abrir e
+                      restaura automaticamente ao sair do jogo.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={state.closeOnLaunch}
+                    onChange={() => {
+                      const nextVal = !state.closeOnLaunch;
+                      updateState((prev) => ({
+                        ...prev,
+                        closeOnLaunch: nextVal,
+                      }));
+                      notify(
+                        nextVal
+                          ? "O launcher será minimizado ao abrir o Minecraft."
+                          : "O launcher permanecerá aberto ao iniciar o jogo.",
+                        "info"
+                      );
+                    }}
+                  />
                 </div>
 
                 {/* Discord Rich Presence Toggle */}
@@ -2275,7 +3030,7 @@ export default function App() {
                   />
                 </div>
 
-                {/* Disable Animations Option (Requirement #4) */}
+                {/* Disable Animations Option */}
                 <div className="mc-panel-dark flex items-center justify-between p-3.5">
                   <div>
                     <p className="text-xs font-bold text-white">
@@ -2288,12 +3043,19 @@ export default function App() {
                   </div>
                   <Switch
                     checked={state.reduceAnimations}
-                    onChange={() =>
+                    onChange={() => {
+                      const nextVal = !state.reduceAnimations;
                       updateState((prev) => ({
                         ...prev,
-                        reduceAnimations: !prev.reduceAnimations,
-                      }))
-                    }
+                        reduceAnimations: nextVal,
+                      }));
+                      notify(
+                        nextVal
+                          ? "Animações desativadas (modo ultra-leve)."
+                          : "Animações ativadas.",
+                        "info"
+                      );
+                    }}
                   />
                 </div>
 
@@ -2309,12 +3071,19 @@ export default function App() {
                   </div>
                   <Switch
                     checked={state.prewarmManifestCache}
-                    onChange={() =>
+                    onChange={() => {
+                      const nextVal = !state.prewarmManifestCache;
                       updateState((prev) => ({
                         ...prev,
-                        prewarmManifestCache: !prev.prewarmManifestCache,
-                      }))
-                    }
+                        prewarmManifestCache: nextVal,
+                      }));
+                      notify(
+                        nextVal
+                          ? "Pré-aquecimento de cache em segundo plano ativado."
+                          : "Pré-aquecimento de cache desativado.",
+                        "info"
+                      );
+                    }}
                   />
                 </div>
               </div>

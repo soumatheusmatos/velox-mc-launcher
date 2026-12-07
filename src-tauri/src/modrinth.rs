@@ -77,6 +77,12 @@ pub async fn search_modrinth(
     project_type: &str,
 ) -> Result<Vec<ModrinthModInfo>, String> {
     let client = http_client()?;
+    let trimmed_query = query.trim();
+    let index = if trimmed_query.is_empty() {
+        "downloads"
+    } else {
+        "relevance"
+    };
     let facets = if project_type == "shader" {
         format!(
             "[[\"project_type:shader\"],[\"versions:{}\"],[\"categories:iris\"]]",
@@ -90,17 +96,40 @@ pub async fn search_modrinth(
     };
     let url = format!("{}/search", MODRINTH_API);
     let resp = client
-        .get(url)
+        .get(&url)
         .query(&[
-            ("query", query),
+            ("query", trimmed_query),
             ("facets", facets.as_str()),
-            ("limit", "12"),
+            ("index", index),
+            ("limit", "16"),
         ])
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| format!("Modrinth retornou erro: {}", e))?;
 
-    let data: SearchResponse = resp.json().await.map_err(|e| e.to_string())?;
+    let mut data: SearchResponse = resp.json().await.map_err(|e| e.to_string())?;
+
+    // Shaders are largely cross-version: if strict MC version returned 0 hits, retry Iris shaders across all versions
+    if project_type == "shader" && data.hits.is_empty() {
+        let fallback_facets = "[[\"project_type:shader\"],[\"categories:iris\"]]";
+        let fallback_resp = client
+            .get(&url)
+            .query(&[
+                ("query", trimmed_query),
+                ("facets", fallback_facets),
+                ("index", index),
+                ("limit", "16"),
+            ])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .error_for_status()
+            .map_err(|e| format!("Modrinth retornou erro: {}", e))?;
+        data = fallback_resp.json().await.map_err(|e| e.to_string())?;
+    }
+
     Ok(data
         .hits
         .into_iter()
@@ -115,13 +144,27 @@ pub async fn search_modrinth(
         .collect())
 }
 
+fn validate_safe_segment<'a>(raw: &'a str, label: &str) -> Result<&'a str, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+    {
+        return Err(format!("{} inválido.", label));
+    }
+    Ok(trimmed)
+}
+
 /// Downloads a Modrinth Iris-compatible shaderpack into `shaderpacks/` and writes `config/iris.properties`.
 pub async fn ensure_shader_installed(
     profile_id: &str,
     slug: &str,
     mc_version: &str,
 ) -> Result<SyncModResult, String> {
-    let instance_dir = app_data_dir().join("instances").join(profile_id);
+    let safe_profile = validate_safe_segment(profile_id, "ID de perfil")?;
+    let instance_dir = app_data_dir().join("instances").join(safe_profile);
     let shader_dir = instance_dir.join("shaderpacks");
     let config_dir = instance_dir.join("config");
     fs::create_dir_all(&shader_dir).map_err(|e| e.to_string())?;
@@ -173,11 +216,7 @@ pub async fn ensure_shader_installed(
     };
 
     // Pre-select shader in Iris config automatically
-    let iris_props = format!(
-        "shaderPack={}\nenableShaders=true\n",
-        primary_file.filename
-    );
-    let _ = fs::write(config_dir.join("iris.properties"), iris_props);
+    set_active_shader_file_impl(safe_profile, Some(&primary_file.filename))?;
 
     Ok(SyncModResult {
         slug: slug.into(),
@@ -185,6 +224,114 @@ pub async fn ensure_shader_installed(
         cached,
         all_filenames: vec![primary_file.filename.clone()],
     })
+}
+
+/// Lists all `.zip` shaderpacks currently installed in `instances/<profile_id>/shaderpacks/`.
+pub fn list_installed_shaders_impl(profile_id: &str) -> Vec<String> {
+    let Ok(safe_profile) = validate_safe_segment(profile_id, "ID de perfil") else {
+        return Vec::new();
+    };
+    let shader_dir = app_data_dir()
+        .join("instances")
+        .join(safe_profile)
+        .join("shaderpacks");
+    let Ok(entries) = fs::read_dir(&shader_dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_file() {
+                return None;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.to_lowercase().ends_with(".zip") {
+                Some(name)
+            } else {
+                None
+            }
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Safely deletes a `.zip` shaderpack from `instances/<profile_id>/shaderpacks/` and disables it in Iris if active.
+pub fn remove_shader_impl(profile_id: &str, filename: &str) -> Result<(), String> {
+    let safe_profile = validate_safe_segment(profile_id, "ID de perfil")?;
+    let safe_file = validate_safe_segment(filename, "Nome do shader")?;
+    if !safe_file.to_lowercase().ends_with(".zip") {
+        return Err("Apenas arquivos .zip de shaderpacks podem ser removidos.".into());
+    }
+
+    let instance_dir = app_data_dir().join("instances").join(safe_profile);
+    let target = instance_dir.join("shaderpacks").join(safe_file);
+    if !target.exists() {
+        return Err(format!("Shader {} não encontrado na instância.", safe_file));
+    }
+    fs::remove_file(&target).map_err(|e| format!("Falha ao remover shader: {}", e))?;
+
+    // If this shader was active in config/iris.properties, disable shaders cleanly
+    let iris_path = instance_dir.join("config").join("iris.properties");
+    if let Ok(existing) = fs::read_to_string(&iris_path) {
+        let was_active = existing
+            .lines()
+            .any(|l| l.trim() == format!("shaderPack={}", safe_file));
+        if was_active {
+            disable_iris_shader(safe_profile);
+        }
+    }
+
+    Ok(())
+}
+
+/// Sets or disables the active shaderpack in `instances/<profile_id>/config/iris.properties` immediately.
+pub fn set_active_shader_file_impl(profile_id: &str, filename: Option<&str>) -> Result<(), String> {
+    let safe_profile = validate_safe_segment(profile_id, "ID de perfil")?;
+    let Some(raw_name) = filename.map(str::trim).filter(|s| !s.is_empty()) else {
+        disable_iris_shader(safe_profile);
+        return Ok(());
+    };
+    let safe_file = validate_safe_segment(raw_name, "Nome do shader")?;
+
+    let config_dir = app_data_dir()
+        .join("instances")
+        .join(safe_profile)
+        .join("config");
+    fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
+    let iris_path = config_dir.join("iris.properties");
+
+    let content = if let Ok(existing) = fs::read_to_string(&iris_path) {
+        let mut found_pack = false;
+        let mut found_enable = false;
+        let mut lines: Vec<String> = existing
+            .lines()
+            .map(|line| {
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("shaderPack=") {
+                    found_pack = true;
+                    format!("shaderPack={}", safe_file)
+                } else if trimmed.starts_with("enableShaders=") {
+                    found_enable = true;
+                    "enableShaders=true".to_string()
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect();
+        if !found_pack {
+            lines.push(format!("shaderPack={}", safe_file));
+        }
+        if !found_enable {
+            lines.push("enableShaders=true".to_string());
+        }
+        format!("{}\n", lines.join("\n"))
+    } else {
+        format!("shaderPack={}\nenableShaders=true\n", safe_file)
+    };
+
+    fs::write(iris_path, content).map_err(|e| e.to_string())
 }
 
 /// Disables Iris shaders cleanly in `config/iris.properties` when no shader is selected.

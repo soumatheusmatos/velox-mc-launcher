@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AccountsStore,
+  BedrockStatus,
   BootstrapPayload,
   CoreEngineMod,
   DeviceCodeStart,
@@ -16,7 +17,9 @@ import type {
   RefreshSessionResult,
   StartupCache,
   StoredAccount,
+  SyncModResult,
   UpdateCheckResult,
+  UpdateProgressEvent,
 } from "../types";
 
 const LOCAL_CACHE_KEY = "velox_launcher_startup_cache_v3";
@@ -348,7 +351,7 @@ export async function bootstrapLauncher(): Promise<BootstrapPayload> {
     accounts: loadLocalAccounts(),
     javaInstallations: [],
     coldStartMs: Math.max(1, Math.round(performance.now() - start)),
-    appVersion: "0.6.0",
+    appVersion: "0.7.0",
   };
 }
 
@@ -616,8 +619,8 @@ export async function checkUpdates(): Promise<UpdateCheckResult> {
     return invoke<UpdateCheckResult>("check_updates");
   }
   return {
-    currentVersion: "0.6.0",
-    latestVersion: "0.6.0",
+    currentVersion: "0.7.0",
+    latestVersion: "0.7.0",
     updateAvailable: false,
     releaseNotes: "Preview web local (auto-update ativo no app desktop instalado).",
     downloadUrl: null,
@@ -686,6 +689,107 @@ export async function openInstanceFolder(profileId: string): Promise<void> {
   throw new Error(
     "A abertura da pasta da instância está disponível no app desktop Velox MC (.exe)."
   );
+}
+
+export async function listenUpdateProgress(
+  onProgress: (event: UpdateProgressEvent) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  const unlisten = await listen<UpdateProgressEvent>("update-progress", (e) => {
+    onProgress(e.payload);
+  });
+  return unlisten;
+}
+
+export async function setWindowMinimized(minimized: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("set_window_minimized", { minimized });
+  }
+}
+
+// --- Minecraft: Bedrock Edition ---
+
+export async function detectBedrockEdition(): Promise<BedrockStatus> {
+  if (isTauriRuntime()) {
+    return invoke<BedrockStatus>("detect_bedrock_edition");
+  }
+  return {
+    installed: false,
+    version: null,
+    dataDir: null,
+  };
+}
+
+export async function launchBedrockEdition(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("launch_bedrock_edition");
+  }
+  throw new Error(
+    "O lançamento do Minecraft: Bedrock Edition está disponível no app desktop Velox MC (.exe)."
+  );
+}
+
+export async function openBedrockFolder(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("open_bedrock_folder");
+    return;
+  }
+  throw new Error(
+    "A abertura da pasta com.mojang está disponível no app desktop Velox MC (.exe)."
+  );
+}
+
+// --- Instant Modrinth Shaders Management ---
+
+export async function installShaderNow(
+  profileId: string,
+  slug: string,
+  mcVersion: string
+): Promise<SyncModResult> {
+  if (isTauriRuntime()) {
+    return invoke<SyncModResult>("install_shader_now", {
+      profileId,
+      slug,
+      mcVersion,
+    });
+  }
+  throw new Error(
+    "O download imediato de shaders do Modrinth ocorre no app desktop Velox MC (.exe)."
+  );
+}
+
+export async function listInstalledShaders(
+  profileId: string
+): Promise<string[]> {
+  if (isTauriRuntime()) {
+    return invoke<string[]>("list_installed_shaders", { profileId });
+  }
+  return [];
+}
+
+export async function removeShader(
+  profileId: string,
+  filename: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("remove_shader", { profileId, filename });
+    return;
+  }
+  throw new Error(
+    "A remoção de shaderpacks ocorre no app desktop Velox MC (.exe)."
+  );
+}
+
+export async function setActiveShaderFile(
+  profileId: string,
+  filename: string | null
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("set_active_shader_file", { profileId, filename });
+    return;
+  }
 }
 
 export async function prepareFastLaunch(
