@@ -2,9 +2,13 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
+  Copy,
   Download,
+  FolderOpen,
   RefreshCw,
   Search,
+  Terminal,
+  Trash2,
   Upload,
 } from "lucide-react";
 import {
@@ -17,7 +21,10 @@ import {
   formatErr,
   getDefaultCache,
   getMinecraftVersions,
+  listenGameExited,
+  listenGameLog,
   listenLaunchProgress,
+  openInstanceFolder,
   persistLauncherState,
   prepareFastLaunch,
   refreshMicrosoftSession,
@@ -25,6 +32,7 @@ import {
   selectAccount,
   setDiscordRpcEnabled,
   SHADER_PRESETS,
+  uploadMicrosoftSkin,
   warmCacheBackground,
 } from "./lib/bridge";
 import { AuthModal, MicrosoftMark } from "./components/AuthModal";
@@ -89,12 +97,12 @@ const HUD_COLOR_SWATCHES = [
 const NEWS_CARDS = [
   {
     id: "auth",
-    tag: "v0.4.0",
+    tag: "v0.6.0",
     tagBg: "bg-[#8a3dff] text-white",
-    date: "Hoje",
-    title: "Execução Real do Minecraft + Auto-Update",
+    date: "Novo",
+    title: "Console ao Vivo, Upload de Skin & Java Inteligente",
     summary:
-      "Baixa Fabric, Mojang e Shaders do Modrinth automaticamente e atualiza direto pelo GitHub Releases.",
+      "Logs em tempo real do Minecraft, envio oficial de skins para a Mojang, limpeza automática de mods gerenciados e pasta da instância em 1 clique.",
     accent: "#8a3dff",
   },
   {
@@ -131,11 +139,19 @@ export default function App() {
 
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
   const [coldStartMs, setColdStartMs] = useState<number>(1);
-  const [appVersion, setAppVersion] = useState<string>("0.5.2");
+  const [appVersion, setAppVersion] = useState<string>("0.6.0");
   const [launching, setLaunching] = useState(false);
   const [launchStage, setLaunchStage] = useState<string | null>(null);
   const [launchReport, setLaunchReport] =
     useState<LaunchPreparationReport | null>(null);
+  const [runningGame, setRunningGame] = useState<{
+    profileId: string;
+    pid: number;
+  } | null>(null);
+  const [gameLogs, setGameLogs] = useState<string[]>([]);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [consoleCopied, setConsoleCopied] = useState(false);
+  const [uploadingSkin, setUploadingSkin] = useState(false);
   const [versionMenuOpen, setVersionMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -153,6 +169,7 @@ export default function App() {
 
   // Full Minecraft versions catalog from Mojang manifest
   const [mcVersions, setMcVersions] = useState<MinecraftVersionInfo[]>([]);
+  const [versionSearch, setVersionSearch] = useState("");
   const [includeSnapshots, setIncludeSnapshots] = useState(false);
   const [newProfileVersion, setNewProfileVersion] = useState("1.21.4");
   const [newProfileLoader, setNewProfileLoader] = useState<"fabric" | "vanilla">("fabric");
@@ -171,6 +188,7 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const toastIdRef = useRef(1);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const consoleEndRef = useRef<HTMLDivElement | null>(null);
 
   const notify = (message: string, tone: ToastNotice["tone"] = "info") => {
     const id = toastIdRef.current++;
@@ -188,7 +206,7 @@ export default function App() {
       setAccountsStore(payload.accounts);
       setJavaList(payload.javaInstallations);
       setColdStartMs(payload.coldStartMs);
-      setAppVersion(payload.appVersion || "0.5.2");
+      setAppVersion(payload.appVersion || "0.6.0");
       if (payload.accounts.accounts.length === 0 && !guestBypassedRef.current) {
         setShowAuthScreen(true);
       }
@@ -221,18 +239,60 @@ export default function App() {
         .catch(() => {});
     });
 
-    let unlisten: (() => void) | null = null;
+    let unlistenProgress: (() => void) | null = null;
     void listenLaunchProgress((stage) => {
       if (active) setLaunchStage(stage);
     }).then((fn) => {
-      unlisten = fn;
+      unlistenProgress = fn;
+    });
+
+    let unlistenGameLog: (() => void) | null = null;
+    void listenGameLog((ev) => {
+      if (!active) return;
+      setGameLogs((prev) => [...prev.slice(-149), ev.line]);
+    }).then((fn) => {
+      unlistenGameLog = fn;
+    });
+
+    let unlistenGameExited: (() => void) | null = null;
+    void listenGameExited((ev) => {
+      if (!active) return;
+      setRunningGame((prev) =>
+        prev && prev.pid !== ev.pid && prev.profileId !== ev.profileId
+          ? prev
+          : null
+      );
+      const codeLabel =
+        ev.exitCode !== null && ev.exitCode !== undefined
+          ? ` (código ${ev.exitCode})`
+          : "";
+      setGameLogs((prev) => [
+        ...prev.slice(-149),
+        `[Velox] Minecraft encerrado${codeLabel}.`,
+      ]);
+      notify(
+        ev.exitCode && ev.exitCode !== 0
+          ? `Minecraft encerrado com código ${ev.exitCode}. Confira o Console do Jogo.`
+          : "Minecraft encerrado.",
+        ev.exitCode && ev.exitCode !== 0 ? "warn" : "info"
+      );
+    }).then((fn) => {
+      unlistenGameExited = fn;
     });
 
     return () => {
       active = false;
-      if (unlisten) unlisten();
+      if (unlistenProgress) unlistenProgress();
+      if (unlistenGameLog) unlistenGameLog();
+      if (unlistenGameExited) unlistenGameExited();
     };
   }, []);
+
+  useEffect(() => {
+    if (consoleOpen) {
+      consoleEndRef.current?.scrollIntoView({ behavior: "auto" });
+    }
+  }, [gameLogs, consoleOpen]);
 
   useEffect(() => {
     let active = true;
@@ -287,6 +347,25 @@ export default function App() {
     }
     return selected;
   }, [state.skins, activeAccount]);
+
+  const filteredMcVersions = useMemo(() => {
+    const q = versionSearch.trim().toLowerCase();
+    if (!q) return mcVersions;
+    return mcVersions.filter((v) => v.id.toLowerCase().includes(q));
+  }, [mcVersions, versionSearch]);
+
+  useEffect(() => {
+    if (
+      filteredMcVersions.length > 0 &&
+      !filteredMcVersions.some((v) => v.id === newProfileVersion)
+    ) {
+      const nextVer = filteredMcVersions[0];
+      setNewProfileVersion(nextVer.id);
+      if (!nextVer.fabricSupported) {
+        setNewProfileLoader("vanilla");
+      }
+    }
+  }, [filteredMcVersions, newProfileVersion]);
 
   const filteredCoreMods = useMemo(() => {
     const q = modQuery.trim().toLowerCase();
@@ -425,6 +504,10 @@ export default function App() {
     if (launching) return;
     setLaunching(true);
     setLaunchStage("Preparando engine e verificando cache...");
+    setGameLogs((prev) => [
+      ...prev.slice(-149),
+      `[Velox] Preparando ${activeProfile.name} (MC ${activeProfile.mcVersion})...`,
+    ]);
     try {
       const report = await prepareFastLaunch(
         activeProfile,
@@ -433,16 +516,103 @@ export default function App() {
         state.javaPath
       );
       setLaunchReport(report);
+      if (report.launchedPid) {
+        setRunningGame({
+          profileId: activeProfile.id,
+          pid: report.launchedPid,
+        });
+        setGameLogs((prev) => [
+          ...prev.slice(-149),
+          `[Velox] Minecraft iniciado (PID ${report.launchedPid}).`,
+        ]);
+      }
       notify(report.message, report.readyToLaunch ? "success" : "warn");
       if (report.authMode === "none") {
         setShowAuthScreen(true);
       }
     } catch (err) {
-      notify(formatErr(err, "Erro ao iniciar o Minecraft."), "warn");
+      const msg = formatErr(err, "Erro ao iniciar o Minecraft.");
+      setGameLogs((prev) => [...prev.slice(-149), `[Velox] ERRO: ${msg}`]);
+      notify(msg, "warn");
     } finally {
       setLaunching(false);
       setLaunchStage(null);
     }
+  };
+
+  const handleOpenInstanceFolder = async () => {
+    try {
+      await openInstanceFolder(activeProfile.id);
+    } catch (err) {
+      notify(formatErr(err, "Erro ao abrir pasta da instância."), "warn");
+    }
+  };
+
+  const handleCopyLogs = async () => {
+    if (gameLogs.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(gameLogs.join("\n"));
+      setConsoleCopied(true);
+      window.setTimeout(() => setConsoleCopied(false), 1800);
+    } catch (err) {
+      notify(formatErr(err, "Falha ao copiar logs."), "warn");
+    }
+  };
+
+  const handleDeleteProfile = (profileId: string) => {
+    if (state.profiles.length <= 1) return;
+    const target = state.profiles.find((p) => p.id === profileId);
+    updateState((prev) => {
+      const remaining = prev.profiles.filter((p) => p.id !== profileId);
+      if (remaining.length === 0) return prev;
+      return {
+        ...prev,
+        activeProfileId:
+          prev.activeProfileId === profileId
+            ? remaining[0].id
+            : prev.activeProfileId,
+        profiles: remaining,
+      };
+    });
+    if (target) {
+      notify(`Perfil "${target.name}" removido.`, "info");
+    }
+  };
+
+  const handleApplySkin = async () => {
+    if (uploadingSkin) return;
+    if (
+      activeAccount?.kind === "microsoft" &&
+      activeSkin.textureDataUrl?.startsWith("data:image/png;base64,")
+    ) {
+      setUploadingSkin(true);
+      try {
+        const pngBase64 = activeSkin.textureDataUrl.replace(
+          /^data:image\/png;base64,/,
+          ""
+        );
+        const updatedStore = await uploadMicrosoftSkin(
+          state.azureClientId,
+          activeAccount.id,
+          activeSkin.variant,
+          pngBase64
+        );
+        setAccountsStore(updatedStore);
+        notify("Skin enviada e aplicada na sua conta Microsoft!", "success");
+      } catch (err) {
+        notify(formatErr(err, "Falha ao enviar skin para a Mojang."), "warn");
+      } finally {
+        setUploadingSkin(false);
+      }
+      return;
+    }
+
+    notify(
+      activeAccount?.kind === "microsoft"
+        ? "Skin salva para sua conta oficial."
+        : "Skin aplicada localmente.",
+      "success"
+    );
   };
 
   const handleCheckUpdatesNow = async () => {
@@ -969,8 +1139,39 @@ export default function App() {
                   {!launching && <PixelCreeperBadge className="h-5 w-5" />}
                 </button>
 
-                {/* Quick Config / Mods Shortcuts */}
-                <div className="flex items-center gap-2">
+                {/* Quick Config / Mods / Folder / Console Shortcuts */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {runningGame && (
+                    <span className="inline-flex items-center gap-1.5 border-2 border-[#1d5e1f] bg-[#162918] px-2.5 py-2 font-mono text-[11px] font-bold text-[#78f07a]">
+                      <span className="h-2 w-2 bg-[#38b33a]" />
+                      Rodando · PID {runningGame.pid}
+                    </span>
+                  )}
+                  <button
+                    onClick={() => void handleOpenInstanceFolder()}
+                    title="Abrir pasta da instância no Explorer"
+                    className="mc-stone-btn flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold text-zinc-200 cursor-pointer"
+                  >
+                    <FolderOpen className="h-4 w-4 text-[#b482ff]" />
+                    <span className="hidden sm:inline">Abrir Pasta</span>
+                  </button>
+                  <button
+                    onClick={() => setConsoleOpen((v) => !v)}
+                    title="Alternar Console do Jogo"
+                    className={`flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold cursor-pointer ${
+                      consoleOpen
+                        ? "mc-btn-purple text-white"
+                        : "mc-stone-btn text-zinc-200"
+                    }`}
+                  >
+                    <Terminal className="h-4 w-4" />
+                    <span className="hidden sm:inline">Console</span>
+                    {gameLogs.length > 0 && (
+                      <span className="border border-white/20 bg-black/30 px-1 font-mono text-[10px]">
+                        {gameLogs.length}
+                      </span>
+                    )}
+                  </button>
                   <button
                     onClick={() => setTab("mods")}
                     title="Mods & Shaders"
@@ -990,6 +1191,66 @@ export default function App() {
                   </button>
                 </div>
               </section>
+
+              {/* Toggleable Live Game Console (last ~150 lines from Minecraft stdout/stderr) */}
+              {consoleOpen && (
+                <section className="mc-panel p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Terminal className="h-4 w-4 text-[#b482ff]" />
+                      <h3 className="mc-font text-xs font-black uppercase text-white">
+                        Console do Jogo
+                      </h3>
+                      <span className="border border-[#343442] bg-[#1a1a20] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+                        {gameLogs.length}/150 linhas
+                      </span>
+                      {runningGame && (
+                        <span className="border border-[#1d5e1f] bg-[#162918] px-2 py-0.5 font-mono text-[10px] font-bold text-[#78f07a]">
+                          Rodando · PID {runningGame.pid}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyLogs()}
+                        disabled={gameLogs.length === 0}
+                        className="mc-stone-btn flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold text-zinc-200 cursor-pointer disabled:opacity-45"
+                      >
+                        {consoleCopied ? (
+                          <Check className="h-3.5 w-3.5 text-[#78f07a]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        {consoleCopied ? "Copiado" : "Copiar"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGameLogs([])}
+                        disabled={gameLogs.length === 0}
+                        className="mc-stone-btn px-2.5 py-1 text-[11px] font-bold text-zinc-300 cursor-pointer disabled:opacity-45"
+                      >
+                        Limpar
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-56 overflow-y-auto border-2 border-[#0e0e13] bg-[#111116] p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+                    {gameLogs.length === 0 ? (
+                      <p className="text-zinc-500">
+                        Os logs ao vivo do Minecraft aparecerão aqui quando você
+                        clicar em JOGAR.
+                      </p>
+                    ) : (
+                      gameLogs.map((line, i) => (
+                        <div key={i} className="whitespace-pre-wrap break-all">
+                          {line}
+                        </div>
+                      ))
+                    )}
+                    <div ref={consoleEndRef} />
+                  </div>
+                </section>
+              )}
 
               {/* Real Launch Preparation Console Output (shown when JOGAR is clicked) */}
               {launchReport && (
@@ -1081,10 +1342,29 @@ export default function App() {
                 onSubmit={handleCreateProfile}
                 className="mc-panel flex flex-wrap items-end gap-3 p-4"
               >
-                <div className="min-w-[210px]">
+                <div className="min-w-[170px]">
+                  <label className="text-[11px] font-bold text-zinc-300">
+                    Buscar Versão
+                  </label>
+                  <div className="relative mt-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      value={versionSearch}
+                      onChange={(e) => setVersionSearch(e.target.value)}
+                      placeholder="Ex.: 1.21, 1.20.4, 1.8.9..."
+                      className="w-full border-2 border-[#0e0e13] bg-[#15151b] py-2 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#8a3dff]"
+                    />
+                  </div>
+                </div>
+
+                <div className="min-w-[220px]">
                   <div className="flex items-center justify-between">
                     <label className="text-[11px] font-bold text-zinc-300">
-                      Versão do Minecraft ({mcVersions.length || "..."})
+                      Versão do Minecraft (
+                      {versionSearch.trim()
+                        ? `${filteredMcVersions.length}/${mcVersions.length}`
+                        : mcVersions.length || "..."}
+                      )
                     </label>
                     <label className="flex items-center gap-1 text-[10px] text-zinc-400 cursor-pointer">
                       <input
@@ -1108,14 +1388,18 @@ export default function App() {
                     }}
                     className="mt-1 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
                   >
-                    {mcVersions.length > 0 ? (
-                      mcVersions.map((v) => (
+                    {filteredMcVersions.length > 0 ? (
+                      filteredMcVersions.map((v) => (
                         <option key={v.id} value={v.id}>
                           Minecraft {v.id}
                           {v.releaseType === "snapshot" ? " [Snapshot]" : ""}
                           {v.fabricSupported ? " · Fabric/Vanilla" : " · Vanilla"}
                         </option>
                       ))
+                    ) : mcVersions.length > 0 ? (
+                      <option value={newProfileVersion}>
+                        Nenhuma versão encontrada para "{versionSearch}"
+                      </option>
                     ) : (
                       <option value={newProfileVersion}>
                         Carregando versões da Mojang...
@@ -1195,21 +1479,33 @@ export default function App() {
                           </p>
                         </div>
 
-                        <button
-                          onClick={() =>
-                            updateState((prev) => ({
-                              ...prev,
-                              activeProfileId: profile.id,
-                            }))
-                          }
-                          className={`px-4 py-2 text-xs font-bold cursor-pointer ${
-                            selected
-                              ? "mc-btn-purple text-white"
-                              : "mc-stone-btn text-zinc-200"
-                          }`}
-                        >
-                          {selected ? "Selecionado" : "Usar"}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() =>
+                              updateState((prev) => ({
+                                ...prev,
+                                activeProfileId: profile.id,
+                              }))
+                            }
+                            className={`px-4 py-2 text-xs font-bold cursor-pointer ${
+                              selected
+                                ? "mc-btn-purple text-white"
+                                : "mc-stone-btn text-zinc-200"
+                            }`}
+                          >
+                            {selected ? "Selecionado" : "Usar"}
+                          </button>
+                          {state.profiles.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteProfile(profile.id)}
+                              title={`Remover perfil ${profile.name}`}
+                              className="mc-stone-btn p-2 text-zinc-300 hover:text-red-400 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1533,17 +1829,11 @@ export default function App() {
                     Slim / Classic
                   </button>
                   <button
-                    onClick={() =>
-                      notify(
-                        activeAccount?.kind === "microsoft"
-                          ? "Skin salva para sua conta oficial."
-                          : "Skin aplicada localmente.",
-                        "success"
-                      )
-                    }
-                    className="mc-btn-purple flex-1 py-2 text-xs font-bold text-white cursor-pointer"
+                    onClick={() => void handleApplySkin()}
+                    disabled={uploadingSkin}
+                    className="mc-btn-purple flex-1 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60"
                   >
-                    Aplicar
+                    {uploadingSkin ? "Enviando..." : "Aplicar"}
                   </button>
                 </div>
               </div>
@@ -1868,43 +2158,6 @@ export default function App() {
                   placeholder="Client ID configurado"
                   className="w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-[#8a3dff]"
                 />
-              </div>
-
-              {/* Auto-Updater Card (GitHub Releases) */}
-              <div className="mc-panel p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="mc-font text-sm font-black text-white">
-                      Atualizações Automáticas (GitHub Releases)
-                    </h3>
-                    <p className="text-[11px] text-zinc-400">
-                      Versão instalada: <strong className="text-white">v{appVersion}</strong>
-                      {updateInfo
-                        ? updateInfo.updateAvailable
-                          ? ` · Nova versão v${updateInfo.latestVersion} disponível!`
-                          : " · Atualizado"
-                        : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => void handleCheckUpdatesNow()}
-                      disabled={checkingUpdate}
-                      className="mc-stone-btn px-3.5 py-2 text-xs font-bold text-zinc-100 cursor-pointer disabled:opacity-60"
-                    >
-                      {checkingUpdate ? "Verificando..." : "Verificar Agora"}
-                    </button>
-                    {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
-                      <button
-                        onClick={() => void handleApplyUpdate()}
-                        disabled={applyingUpdate}
-                        className="mc-btn-purple px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60"
-                      >
-                        {applyingUpdate ? "Baixando..." : "Atualizar Agora"}
-                      </button>
-                    )}
-                  </div>
-                </div>
               </div>
 
               <div className="mc-panel p-5 space-y-4">

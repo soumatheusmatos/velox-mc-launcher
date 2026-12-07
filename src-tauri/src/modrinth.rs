@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
@@ -60,6 +61,7 @@ pub struct SyncModResult {
     pub slug: String,
     pub filename: String,
     pub cached: bool,
+    pub all_filenames: Vec<String>,
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
@@ -181,7 +183,84 @@ pub async fn ensure_shader_installed(
         slug: slug.into(),
         filename: primary_file.filename.clone(),
         cached,
+        all_filenames: vec![primary_file.filename.clone()],
     })
+}
+
+/// Disables Iris shaders cleanly in `config/iris.properties` when no shader is selected.
+pub fn disable_iris_shader(profile_id: &str) {
+    let config_dir = app_data_dir()
+        .join("instances")
+        .join(profile_id)
+        .join("config");
+    let _ = fs::create_dir_all(&config_dir);
+    let iris_path = config_dir.join("iris.properties");
+    let content = if let Ok(existing) = fs::read_to_string(&iris_path) {
+        let mut found = false;
+        let mut lines: Vec<String> = existing
+            .lines()
+            .map(|line| {
+                if line.trim_start().starts_with("enableShaders=") {
+                    found = true;
+                    "enableShaders=false".to_string()
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect();
+        if !found {
+            lines.push("enableShaders=false".to_string());
+        }
+        format!("{}\n", lines.join("\n"))
+    } else {
+        "enableShaders=false\n".to_string()
+    };
+    let _ = fs::write(iris_path, content);
+}
+
+/// Reconciles Velox-managed mod jars in `instances/<profile_id>/mods/` against `velox_managed_mods.json`.
+/// Only removes jars previously installed by Velox that are no longer enabled (never touches manual user jars).
+pub fn reconcile_managed_mods(
+    profile_id: &str,
+    active_filenames: &HashSet<String>,
+    allow_prune: bool,
+) {
+    let instance_dir = app_data_dir().join("instances").join(profile_id);
+    let mods_dir = instance_dir.join("mods");
+    let manifest_path = instance_dir.join("velox_managed_mods.json");
+    let _ = fs::create_dir_all(&instance_dir);
+
+    let previous: Vec<String> = fs::read_to_string(&manifest_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default();
+
+    let next_set: HashSet<String> = if allow_prune {
+        for old_name in &previous {
+            if !active_filenames.contains(old_name)
+                && !old_name.is_empty()
+                && !old_name.contains("..")
+                && !old_name.contains('/')
+                && !old_name.contains('\\')
+            {
+                let old_path = mods_dir.join(old_name);
+                if old_path.exists() {
+                    let _ = fs::remove_file(old_path);
+                }
+            }
+        }
+        active_filenames.clone()
+    } else {
+        let mut merged: HashSet<String> = previous.into_iter().collect();
+        merged.extend(active_filenames.iter().cloned());
+        merged
+    };
+
+    let mut sorted: Vec<String> = next_set.into_iter().collect();
+    sorted.sort();
+    if let Ok(payload) = serde_json::to_string_pretty(&sorted) {
+        let _ = fs::write(manifest_path, payload);
+    }
 }
 
 /// Resolves and downloads a Fabric mod (plus its required Modrinth dependencies, like fabric-api)
@@ -191,11 +270,15 @@ pub async fn ensure_mod_installed(
     slug: &str,
     mc_version: &str,
 ) -> Result<SyncModResult, String> {
-    let (res, req_deps) = download_single_mod(profile_id, slug, mc_version).await?;
+    let (mut res, req_deps) = download_single_mod(profile_id, slug, mc_version).await?;
 
     // Auto-install required Modrinth dependencies (e.g., fabric-api, cloth-config, etc.)
     for dep_id in req_deps {
-        let _ = download_single_mod(profile_id, &dep_id, mc_version).await;
+        if let Ok((dep_res, _)) = download_single_mod(profile_id, &dep_id, mc_version).await {
+            if !res.all_filenames.contains(&dep_res.filename) {
+                res.all_filenames.push(dep_res.filename);
+            }
+        }
     }
 
     Ok(res)
@@ -260,7 +343,22 @@ async fn download_single_mod(
             .bytes()
             .await
             .map_err(|e| e.to_string())?;
-        fs::write(&target, &bytes).map_err(|e| e.to_string())?;
+        let tmp_name = format!(
+            "{}.{}.tmp",
+            primary_file.filename,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let tmp_path = mods_dir.join(tmp_name);
+        fs::write(&tmp_path, &bytes).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::rename(&tmp_path, &target) {
+            let _ = fs::remove_file(&tmp_path);
+            if !target.exists() {
+                return Err(e.to_string());
+            }
+        }
         false
     };
 
@@ -269,6 +367,7 @@ async fn download_single_mod(
             slug: slug_or_id.into(),
             filename: primary_file.filename.clone(),
             cached,
+            all_filenames: vec![primary_file.filename.clone()],
         },
         req_deps,
     ))

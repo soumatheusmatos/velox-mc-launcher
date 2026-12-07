@@ -5,6 +5,8 @@ import type {
   BootstrapPayload,
   CoreEngineMod,
   DeviceCodeStart,
+  GameExitedEvent,
+  GameLogEvent,
   JavaInstallation,
   LaunchPreparationReport,
   LauncherProfile,
@@ -346,7 +348,7 @@ export async function bootstrapLauncher(): Promise<BootstrapPayload> {
     accounts: loadLocalAccounts(),
     javaInstallations: [],
     coldStartMs: Math.max(1, Math.round(performance.now() - start)),
-    appVersion: "0.5.2",
+    appVersion: "0.6.0",
   };
 }
 
@@ -491,6 +493,25 @@ export async function refreshMicrosoftSession(
   throw new Error("A renovação segura de token ocorre no app desktop Velox MC.");
 }
 
+export async function uploadMicrosoftSkin(
+  clientId: string,
+  accountId: string,
+  variant: "classic" | "slim",
+  pngBase64: string
+): Promise<AccountsStore> {
+  if (isTauriRuntime()) {
+    return invoke<AccountsStore>("upload_microsoft_skin", {
+      clientId,
+      accountId,
+      variant,
+      pngBase64,
+    });
+  }
+  throw new Error(
+    "O envio oficial de skin para a Mojang ocorre no app desktop Velox MC (.exe)."
+  );
+}
+
 export async function searchModrinthMods(
   query: string,
   mcVersion: string,
@@ -595,8 +616,8 @@ export async function checkUpdates(): Promise<UpdateCheckResult> {
     return invoke<UpdateCheckResult>("check_updates");
   }
   return {
-    currentVersion: "0.5.2",
-    latestVersion: "0.5.2",
+    currentVersion: "0.6.0",
+    latestVersion: "0.6.0",
     updateAvailable: false,
     releaseNotes: "Preview web local (auto-update ativo no app desktop instalado).",
     downloadUrl: null,
@@ -631,6 +652,40 @@ export async function listenLaunchProgress(
     onStage(e.payload.stage);
   });
   return unlisten;
+}
+
+export async function listenGameLog(
+  onLog: (event: GameLogEvent) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  const unlisten = await listen<GameLogEvent>("game-log", (e) => {
+    onLog(e.payload);
+  });
+  return unlisten;
+}
+
+export async function listenGameExited(
+  onExit: (event: GameExitedEvent) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  const unlisten = await listen<GameExitedEvent>("game-exited", (e) => {
+    onExit(e.payload);
+  });
+  return unlisten;
+}
+
+export async function openInstanceFolder(profileId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("open_instance_folder", { profileId });
+    return;
+  }
+  throw new Error(
+    "A abertura da pasta da instância está disponível no app desktop Velox MC (.exe)."
+  );
 }
 
 export async function prepareFastLaunch(

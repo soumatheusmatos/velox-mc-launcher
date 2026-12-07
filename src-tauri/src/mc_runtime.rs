@@ -1,9 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter};
 use tokio::sync::Semaphore;
 
 #[cfg(target_os = "windows")]
@@ -70,6 +72,14 @@ struct VersionMeta {
     asset_index: AssetIndexRef,
     downloads: VersionDownloads,
     libraries: Vec<MojangLibrary>,
+    #[serde(rename = "javaVersion", default)]
+    java_version: Option<JavaVersionMeta>,
+}
+
+#[derive(Debug, Deserialize)]
+struct JavaVersionMeta {
+    #[serde(rename = "majorVersion")]
+    major_version: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,6 +243,21 @@ async fn resolve_latest_fabric_loader(
     fallback.to_string()
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GameLogEvent {
+    profile_id: String,
+    line: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GameExitedEvent {
+    profile_id: String,
+    pid: u32,
+    exit_code: Option<i32>,
+}
+
 pub struct SpawnedGameInfo {
     pub pid: u32,
     pub game_dir: String,
@@ -242,7 +267,7 @@ pub struct SpawnedGameInfo {
 
 fn http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent("VeloxMC/0.4.0")
+        .user_agent("VeloxMC/0.6.0")
         .build()
         .map_err(|e| e.to_string())
 }
@@ -262,6 +287,93 @@ pub fn velox_instance_dir(profile_id: &str) -> PathBuf {
     let dir = app_data_dir().join("instances").join(profile_id);
     let _ = fs::create_dir_all(&dir);
     dir
+}
+
+/// Opens an instance directory (`instances/<profile_id>`) in the OS file explorer without CMD popups.
+pub fn open_instance_directory(profile_id: &str) -> Result<(), String> {
+    let trimmed = profile_id.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+    {
+        return Err("ID de perfil inválido.".into());
+    }
+    let dir = velox_instance_dir(trimmed);
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer.exe")
+            .arg(&dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Falha ao abrir pasta da instância: {}", e))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Falha ao abrir pasta da instância: {}", e))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("xdg-open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Falha ao abrir pasta da instância: {}", e))?;
+    }
+    Ok(())
+}
+
+fn spawn_log_reader<R: Read + Send + 'static>(
+    reader: R,
+    app: AppHandle,
+    profile_id: String,
+    log_file: Option<Arc<Mutex<fs::File>>>,
+    is_stderr: bool,
+) {
+    std::thread::spawn(move || {
+        let mut buf = BufReader::new(reader);
+        let mut raw_bytes = Vec::new();
+        loop {
+            raw_bytes.clear();
+            match buf.read_until(b'\n', &mut raw_bytes) {
+                Ok(0) => break,
+                Ok(_) => {
+                    let decoded = String::from_utf8_lossy(&raw_bytes);
+                    let trimmed = decoded.trim_end_matches(&['\r', '\n'][..]);
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let capped: String = if trimmed.chars().count() > 500 {
+                        let mut s: String = trimmed.chars().take(497).collect();
+                        s.push_str("...");
+                        s
+                    } else {
+                        trimmed.to_string()
+                    };
+                    let formatted = if is_stderr && !capped.starts_with('[') {
+                        format!("[STDERR] {}", capped)
+                    } else {
+                        capped
+                    };
+                    if let Some(ref file_lock) = log_file {
+                        if let Ok(mut f) = file_lock.lock() {
+                            let _ = writeln!(f, "{}", formatted);
+                        }
+                    }
+                    let _ = app.emit(
+                        "game-log",
+                        GameLogEvent {
+                            profile_id: profile_id.clone(),
+                            line: formatted,
+                        },
+                    );
+                }
+                Err(_) => break,
+            }
+        }
+    });
 }
 
 fn rule_allows_current_os(rules: &Option<Vec<LibraryRule>>) -> bool {
@@ -367,19 +479,13 @@ async fn download_if_missing(
 /// Resolves Mojang + Fabric libraries, reuses existing AppData .minecraft files when available,
 /// downloads missing assets/libraries in parallel, and launches the Minecraft Java process.
 pub async fn launch_minecraft_instance<F>(
+    app: &AppHandle,
     req: SpawnGameRequest,
     mut on_progress: F,
 ) -> Result<SpawnedGameInfo, String>
 where
     F: FnMut(&str),
 {
-    if !Path::new(&req.java_path).exists() {
-        return Err(format!(
-            "Executável Java não encontrado em {}. Selecione um Java 21 válido nas Configurações.",
-            req.java_path
-        ));
-    }
-
     let client = http_client()?;
     let appdata_mc = official_appdata_minecraft_dir().filter(|p| p.exists());
     let reused_appdata_mc = appdata_mc.is_some();
@@ -434,6 +540,54 @@ where
 
     let version_meta: VersionMeta =
         serde_json::from_str(&version_meta_text).map_err(|e| e.to_string())?;
+
+    // 1b. Smart Java version matching based on Mojang's version metadata (`javaVersion.majorVersion`)
+    let (effective_java_path, effective_java_major) =
+        if let Some(required_major) = version_meta.java_version.as_ref().map(|j| j.major_version) {
+            let selected_path = req.java_path.clone();
+            let (chosen_path, chosen_major, auto_switched) = tokio::task::spawn_blocking(move || {
+                let current_major = crate::java::probe_java_major(Path::new(&selected_path));
+                if current_major == Some(required_major) {
+                    return (selected_path, current_major, false);
+                }
+                let all = crate::java::detect_java_installations();
+                if let Some(exact) = all.iter().find(|j| j.major == required_major) {
+                    return (exact.path.clone(), Some(exact.major), true);
+                }
+                if !Path::new(&selected_path).exists() {
+                    if let Some(fallback) = all.first() {
+                        return (fallback.path.clone(), Some(fallback.major), false);
+                    }
+                }
+                (selected_path, current_major, false)
+            })
+            .await
+            .unwrap_or_else(|_| (req.java_path.clone(), None, false));
+
+            if auto_switched {
+                on_progress(&format!(
+                    "Java {} selecionado automaticamente para Minecraft {}...",
+                    required_major, req.mc_version
+                ));
+            }
+            (chosen_path, chosen_major)
+        } else {
+            let selected_path = req.java_path.clone();
+            let probed = tokio::task::spawn_blocking(move || {
+                crate::java::probe_java_major(Path::new(&selected_path))
+            })
+            .await
+            .ok()
+            .flatten();
+            (req.java_path.clone(), probed)
+        };
+
+    if !Path::new(&effective_java_path).exists() {
+        return Err(format!(
+            "Executável Java não encontrado em {}. Selecione um Java válido nas Configurações.",
+            effective_java_path
+        ));
+    }
 
     // 2. Ensure Minecraft client JAR exists (reuse AppData .minecraft first!)
     on_progress(&format!(
@@ -664,23 +818,40 @@ where
         .join(cp_sep);
 
     let java_bin = if cfg!(target_os = "windows") {
-        let p = Path::new(&req.java_path);
+        let p = Path::new(&effective_java_path);
         let javaw = p.with_file_name("javaw.exe");
         if javaw.exists() {
             javaw.to_string_lossy().to_string()
         } else {
-            req.java_path.clone()
+            effective_java_path.clone()
         }
     } else {
-        req.java_path.clone()
+        effective_java_path.clone()
     };
+
+    let effective_jvm_args: Vec<String> = req
+        .jvm_args
+        .iter()
+        .filter(|arg| {
+            if let Some(major) = effective_java_major {
+                if major < 21 && arg.as_str() == "-XX:+ZGenerational" {
+                    return false;
+                }
+                if major < 15 && arg.as_str() == "-XX:+UseZGC" {
+                    return false;
+                }
+            }
+            true
+        })
+        .cloned()
+        .collect();
 
     let mut cmd = Command::new(&java_bin);
     cmd.current_dir(&instance_dir);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    for arg in &req.jvm_args {
+    for arg in &effective_jvm_args {
         cmd.arg(arg);
     }
 
@@ -709,15 +880,105 @@ where
         .arg("--versionType")
         .arg("release")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
-    let child = cmd
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("Erro ao iniciar processo Java do Minecraft: {}", e))?;
+    let pid = child.id();
+
+    // 7. Stream live stdout/stderr to velox-launch.log + "game-log" event, and watch for exit
+    let logs_dir = instance_dir.join("logs");
+    let _ = fs::create_dir_all(&logs_dir);
+    let log_file_path = logs_dir.join("velox-launch.log");
+    let log_file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&log_file_path)
+        .ok()
+        .map(|f| Arc::new(Mutex::new(f)));
+
+    let start_banner = format!(
+        "[Velox] Iniciando Minecraft {} ({}) · PID {} · Java: {}",
+        req.mc_version,
+        if use_fabric { "Fabric" } else { "Vanilla" },
+        pid,
+        java_bin
+    );
+    if let Some(ref file_lock) = log_file {
+        if let Ok(mut f) = file_lock.lock() {
+            let _ = writeln!(f, "{}", start_banner);
+        }
+    }
+    let _ = app.emit(
+        "game-log",
+        GameLogEvent {
+            profile_id: req.profile_id.clone(),
+            line: start_banner,
+        },
+    );
+
+    if let Some(stdout) = child.stdout.take() {
+        spawn_log_reader(
+            stdout,
+            app.clone(),
+            req.profile_id.clone(),
+            log_file.clone(),
+            false,
+        );
+    }
+    if let Some(stderr) = child.stderr.take() {
+        spawn_log_reader(
+            stderr,
+            app.clone(),
+            req.profile_id.clone(),
+            log_file.clone(),
+            true,
+        );
+    }
+
+    let wait_app = app.clone();
+    let wait_profile_id = req.profile_id.clone();
+    let wait_log_file = log_file.clone();
+    std::thread::spawn(move || {
+        let exit_code = match child.wait() {
+            Ok(status) => status.code(),
+            Err(_) => None,
+        };
+        let exit_msg = format!(
+            "[Velox] Processo Minecraft (PID {}) encerrado (código: {}).",
+            pid,
+            exit_code
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "desconhecido".to_string())
+        );
+        if let Some(ref file_lock) = wait_log_file {
+            if let Ok(mut f) = file_lock.lock() {
+                let _ = writeln!(f, "{}", exit_msg);
+            }
+        }
+        let _ = wait_app.emit(
+            "game-log",
+            GameLogEvent {
+                profile_id: wait_profile_id.clone(),
+                line: exit_msg,
+            },
+        );
+        let _ = wait_app.emit(
+            "game-exited",
+            GameExitedEvent {
+                profile_id: wait_profile_id,
+                pid,
+                exit_code,
+            },
+        );
+        crate::discord_rpc::set_menu_presence("Pronto para jogar");
+    });
 
     Ok(SpawnedGameInfo {
-        pid: child.id(),
+        pid,
         game_dir: instance_dir.to_string_lossy().to_string(),
         reused_appdata_mc,
         classpath_entries: classpath.len(),

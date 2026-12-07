@@ -211,6 +211,24 @@ pub fn set_active_account(account_id: &str) -> Result<AccountsStore, String> {
     Ok(store)
 }
 
+pub fn update_account_skin(
+    account_id: &str,
+    skin_url: Option<String>,
+    skin_variant: Option<String>,
+) -> Result<AccountsStore, String> {
+    let mut store = load_accounts_store();
+    let found = store
+        .accounts
+        .iter_mut()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| "Conta não encontrada.".to_string())?;
+    found.skin_url = skin_url;
+    found.skin_variant = skin_variant;
+    found.last_used_at = now_unix_secs();
+    save_accounts_store(&store)?;
+    Ok(store)
+}
+
 pub fn remove_account(account_id: &str) -> Result<AccountsStore, String> {
     let mut store = load_accounts_store();
     let removed = store

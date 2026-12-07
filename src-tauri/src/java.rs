@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::env;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[cfg(target_os = "windows")]
@@ -40,6 +40,8 @@ pub fn detect_java_installations() -> Vec<JavaInstallation> {
             r"C:\Program Files\Java",
             r"C:\Program Files\Microsoft",
             r"C:\Program Files\Zulu",
+            r"C:\Program Files\Amazon Corretto",
+            r"C:\Program Files\BellSoft",
         ];
         for root in roots {
             if let Ok(entries) = std::fs::read_dir(root) {
@@ -80,6 +82,43 @@ pub fn detect_java_installations() -> Vec<JavaInstallation> {
     // Prioritize Java 21+ for Minecraft 1.21+
     found.sort_by(|a, b| b.major.cmp(&a.major));
     found
+}
+
+/// Probes the major Java version (e.g., 8, 17, 21) of a specific java/javaw binary without opening a console window.
+pub fn probe_java_major(path: &Path) -> Option<u32> {
+    if !path.exists() {
+        return None;
+    }
+    let probe_exe = if cfg!(target_os = "windows")
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.eq_ignore_ascii_case("javaw.exe"))
+            .unwrap_or(false)
+    {
+        let java_sibling = path.with_file_name("java.exe");
+        if java_sibling.exists() {
+            java_sibling
+        } else {
+            path.to_path_buf()
+        }
+    } else {
+        path.to_path_buf()
+    };
+
+    let mut ver_cmd = Command::new(&probe_exe);
+    ver_cmd.arg("-version");
+    #[cfg(target_os = "windows")]
+    ver_cmd.creation_flags(CREATE_NO_WINDOW);
+    let output = ver_cmd.output().ok()?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let first_line = stderr.lines().next().unwrap_or("").trim();
+    let major = parse_major_version(first_line);
+    if major > 0 {
+        Some(major)
+    } else {
+        None
+    }
 }
 
 fn parse_major_version(version_line: &str) -> u32 {

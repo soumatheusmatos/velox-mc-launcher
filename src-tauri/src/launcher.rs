@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::collections::HashSet;
 use std::fs;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter};
@@ -11,7 +12,9 @@ use crate::cache::{app_data_dir, LauncherProfile};
 use crate::discord_rpc::set_playing_presence;
 use crate::java::{detect_java_installations, recommended_jvm_args};
 use crate::mc_runtime::{launch_minecraft_instance, SpawnGameRequest};
-use crate::modrinth::{ensure_mod_installed, ensure_shader_installed};
+use crate::modrinth::{
+    disable_iris_shader, ensure_mod_installed, ensure_shader_installed, reconcile_managed_mods,
+};
 
 const MOJANG_MANIFEST_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -180,16 +183,29 @@ pub async fn prepare_and_launch_game(
             }));
         }
 
+        let mut desired_mod_files: HashSet<String> = HashSet::new();
+        let mut had_sync_errors = false;
         for handle in handles {
-            if let Ok(Ok(res)) = handle.await {
-                mods_ready += 1;
-                if res.cached {
-                    mods_from_cache += 1;
+            match handle.await {
+                Ok(Ok(res)) => {
+                    mods_ready += 1;
+                    if res.cached {
+                        mods_from_cache += 1;
+                    }
+                    for fname in res.all_filenames {
+                        desired_mod_files.insert(fname);
+                    }
+                }
+                _ => {
+                    had_sync_errors = true;
                 }
             }
         }
 
-        // 2b. Download & pre-configure selected Iris shaderpack from Modrinth
+        // Remove stale Velox-managed mod jars (while never deleting manual user jars)
+        reconcile_managed_mods(&profile.id, &desired_mod_files, !had_sync_errors);
+
+        // 2b. Download & pre-configure selected Iris shaderpack from Modrinth, or disable shaders
         if let Some(shader_slug) = profile
             .active_shader
             .as_deref()
@@ -197,6 +213,8 @@ pub async fn prepare_and_launch_game(
         {
             emit_stage(app, &format!("Sincronizando shader Iris ({})...", shader_slug));
             let _ = ensure_shader_installed(&profile.id, shader_slug, &profile.mc_version).await;
+        } else {
+            disable_iris_shader(&profile.id);
         }
     }
 
@@ -216,6 +234,7 @@ pub async fn prepare_and_launch_game(
 
     // 4. Resolve Mojang + Fabric libraries/assets (reusing %APPDATA%\.minecraft) and spawn Java!
     let spawned = launch_minecraft_instance(
+        app,
         SpawnGameRequest {
             profile_id: profile.id.clone(),
             mc_version: profile.mc_version.clone(),

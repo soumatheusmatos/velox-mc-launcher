@@ -1,6 +1,6 @@
 [package]
 name = "velox-mc-launcher"
-version = "0.5.2"
+version = "0.6.0"
 description = "Fast-startup Minecraft Launcher with Fabric, Sodium, Iris, Skins & Lunar-style HUD config"
 edition = "2021"
 
@@ -24,6 +24,7 @@ hex = "0.4"
 thiserror = "2"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 discord-rich-presence = "1.1.0"
+base64 = "0.22"
 
 [profile.release]
 codegen-units = 1

@@ -178,3 +178,14 @@ export interface ToastNotice {
   message: string;
   tone: "info" | "success" | "warn";
 }
+
+export interface GameLogEvent {
+  profileId: string;
+  line: string;
+}
+
+export interface GameExitedEvent {
+  profileId: string;
+  pid: number;
+  exitCode: number | null;
+}

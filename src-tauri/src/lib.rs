@@ -14,13 +14,13 @@ use accounts::{
 };
 use auth::{
     open_external_url, poll_device_code_login, refresh_microsoft_account, start_device_code_flow,
-    DeviceCodeStart, PollLoginResult,
+    upload_microsoft_skin_png, DeviceCodeStart, PollLoginResult,
 };
 use cache::{load_startup_cache, save_startup_cache, StartupCache};
 use discord_rpc::{init_menu_presence_async, set_menu_presence, set_rpc_enabled};
 use java::{detect_java_installations, JavaInstallation};
 use launcher::{prepare_and_launch_game, warm_mojang_manifest_cache, LaunchPreparationReport};
-use mc_runtime::{list_minecraft_versions, MinecraftVersionInfo};
+use mc_runtime::{list_minecraft_versions, open_instance_directory, MinecraftVersionInfo};
 use modrinth::{search_modrinth, ModrinthModInfo};
 use std::time::Instant;
 use tauri::AppHandle;
@@ -178,6 +178,21 @@ fn open_url(url: String) -> Result<(), String> {
     open_external_url(&url)
 }
 
+#[tauri::command]
+fn open_instance_folder(profile_id: String) -> Result<(), String> {
+    open_instance_directory(&profile_id)
+}
+
+#[tauri::command]
+async fn upload_microsoft_skin(
+    client_id: String,
+    account_id: String,
+    variant: String,
+    png_base64: String,
+) -> Result<AccountsStore, String> {
+    upload_microsoft_skin_png(&client_id, &account_id, &variant, &png_base64).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -195,11 +210,13 @@ pub fn run() {
             start_microsoft_login,
             poll_microsoft_login,
             refresh_microsoft_session,
+            upload_microsoft_skin,
             get_minecraft_versions,
             check_updates,
             apply_update,
             set_discord_rpc,
-            open_url
+            open_url,
+            open_instance_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running Velox MC");

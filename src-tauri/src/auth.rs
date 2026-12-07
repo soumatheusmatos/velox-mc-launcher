@@ -1,3 +1,4 @@
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -7,8 +8,8 @@ use std::process::Command;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 use crate::accounts::{
-    load_accounts_store, load_secret_tokens, now_unix_secs, upsert_microsoft_account, AccountKind,
-    AccountsStore, SecretTokenBundle, StoredAccount,
+    load_accounts_store, load_secret_tokens, now_unix_secs, update_account_skin,
+    upsert_microsoft_account, AccountKind, AccountsStore, SecretTokenBundle, StoredAccount,
 };
 
 const MS_DEVICE_CODE_URL: &str =
@@ -19,6 +20,7 @@ const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_AUTH_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const MC_ENTITLEMENTS_URL: &str = "https://api.minecraftservices.com/entitlements/mcstore";
 const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const MC_SKINS_URL: &str = "https://api.minecraftservices.com/minecraft/profile/skins";
 
 /// Refresh tokens automatically when less than 5 minutes remain before expiry.
 const REFRESH_MARGIN_SECS: u64 = 300;
@@ -89,7 +91,7 @@ struct MinecraftSkinItem {
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent("VeloxMC/0.3.0")
+        .user_agent("VeloxMC/0.6.0")
         .build()
         .map_err(|e| e.to_string())
 }
@@ -430,4 +432,103 @@ async fn complete_minecraft_exchange(
         true,
         bundle,
     )
+}
+
+/// Uploads a PNG skin directly to Mojang's official Minecraft Services API for a Microsoft account,
+/// then updates and returns the persisted AccountsStore with the new skin URL & variant.
+pub async fn upload_microsoft_skin_png(
+    client_id: &str,
+    account_id: &str,
+    variant: &str,
+    png_base64: &str,
+) -> Result<AccountsStore, String> {
+    let valid_acc = ensure_valid_microsoft_session(client_id, account_id).await?;
+    let secrets = load_secret_tokens(&valid_acc.id)?;
+
+    let raw_b64 = png_base64
+        .trim()
+        .split_once("base64,")
+        .map(|(_, data)| data)
+        .unwrap_or_else(|| png_base64.trim());
+    let png_bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw_b64)
+        .map_err(|e| format!("Imagem PNG inválida (base64): {}", e))?;
+
+    if png_bytes.len() < 8 || &png_bytes[0..4] != b"\x89PNG" {
+        return Err("O arquivo enviado não é uma imagem PNG válida.".into());
+    }
+
+    let normalized_variant = if variant.trim().eq_ignore_ascii_case("slim") {
+        "slim".to_string()
+    } else {
+        "classic".to_string()
+    };
+
+    let file_part = reqwest::multipart::Part::bytes(png_bytes)
+        .file_name("skin.png")
+        .mime_str("image/png")
+        .map_err(|e| e.to_string())?;
+
+    let form = reqwest::multipart::Form::new()
+        .text("variant", normalized_variant.clone())
+        .part("file", file_part);
+
+    let http = client()?;
+    let resp = http
+        .post(MC_SKINS_URL)
+        .bearer_auth(&secrets.mc_access_token)
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|e| format!("Falha ao enviar skin para a Mojang: {}", e))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!(
+            "Mojang recusou a skin (HTTP {}): {}",
+            status.as_u16(),
+            if body.trim().is_empty() {
+                "verifique se a imagem é um PNG 64x64 ou 64x32 válido.".to_string()
+            } else {
+                body
+            }
+        ));
+    }
+
+    let profile: MinecraftProfileResponse = match resp.json::<MinecraftProfileResponse>().await {
+        Ok(p) => p,
+        Err(_) => {
+            let prof_resp = http
+                .get(MC_PROFILE_URL)
+                .bearer_auth(&secrets.mc_access_token)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !prof_resp.status().is_success() {
+                return Err("Skin enviada, mas falhou ao recarregar o perfil Minecraft.".into());
+            }
+            prof_resp.json().await.map_err(|e| e.to_string())?
+        }
+    };
+
+    let active_skin = profile
+        .skins
+        .iter()
+        .find(|s| s.state.as_deref() == Some("ACTIVE"))
+        .or_else(|| profile.skins.first());
+
+    let skin_url = active_skin.and_then(|s| s.url.clone());
+    let skin_variant = active_skin
+        .and_then(|s| s.variant.as_deref())
+        .map(|v| {
+            if v.eq_ignore_ascii_case("SLIM") {
+                "slim".to_string()
+            } else {
+                "classic".to_string()
+            }
+        })
+        .or(Some(normalized_variant));
+
+    update_account_skin(&valid_acc.id, skin_url, skin_variant)
 }
