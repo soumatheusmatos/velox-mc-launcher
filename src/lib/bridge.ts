@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type {
   AccountsStore,
   BootstrapPayload,
@@ -11,9 +12,10 @@ import type {
   RefreshSessionResult,
   StartupCache,
   StoredAccount,
+  UpdateCheckResult,
 } from "../types";
 
-const LOCAL_CACHE_KEY = "velox_launcher_startup_cache_v2";
+const LOCAL_CACHE_KEY = "velox_launcher_startup_cache_v3";
 const LOCAL_ACCOUNTS_KEY = "velox_launcher_accounts_v1";
 export const DEFAULT_AZURE_CLIENT_ID = "5340ef7d-e056-4a03-9387-e0b4cdffcbcc";
 
@@ -86,12 +88,21 @@ export const CORE_ENGINE_MODS: CoreEngineMod[] = [
 export const SHADER_PRESETS = [
   { id: "none", label: "Desativado (FPS Máximo)", tag: "Off" },
   {
-    id: "ComplementaryReimagined_r5.4.zip",
+    id: "complementary-reimagined",
     label: "Complementary Reimagined",
-    tag: "Equilibrado",
+    tag: "Modrinth · Equilibrado",
   },
-  { id: "MakeUp-UltraFast-9.1.zip", label: "MakeUp Ultra Fast", tag: "Leve" },
-  { id: "BSL_v8.4.zip", label: "BSL Shaders", tag: "Visual" },
+  {
+    id: "makeup-ultra-fast-shaders",
+    label: "MakeUp - Ultra Fast",
+    tag: "Modrinth · Leve",
+  },
+  { id: "bsl-shaders", label: "BSL Shaders", tag: "Modrinth · Cinematográfico" },
+  {
+    id: "sildurs-vibrant-shaders",
+    label: "Sildur's Vibrant Shaders",
+    tag: "Modrinth · Vibrante",
+  },
 ];
 
 export function isTauriRuntime(): boolean {
@@ -126,7 +137,7 @@ export function getDefaultCache(): StartupCache {
           "immediatelyfast",
           "entityculling",
         ],
-        activeShader: "ComplementaryReimagined_r5.4.zip",
+        activeShader: "complementary-reimagined",
         lastPlayed: null,
       },
       {
@@ -224,30 +235,21 @@ export function getDefaultCache(): StartupCache {
     },
     skins: [
       {
-        id: "velox-amethyst",
-        name: "Velox Amethyst",
-        variant: "slim",
+        id: "default-steve",
+        name: "Steve",
+        variant: "classic",
         textureDataUrl: null,
-        headColor: "#1b1c29",
-        accentColor: "#7c6bff",
+        headColor: "#c69674",
+        accentColor: "#22a5b8",
         active: true,
       },
       {
-        id: "emerald-knight",
-        name: "Emerald Knight",
-        variant: "classic",
-        textureDataUrl: null,
-        headColor: "#0f2922",
-        accentColor: "#22c55e",
-        active: false,
-      },
-      {
-        id: "obsidian-pvper",
-        name: "Obsidian PvP",
+        id: "default-alex",
+        name: "Alex",
         variant: "slim",
         textureDataUrl: null,
-        headColor: "#18181f",
-        accentColor: "#c084fc",
+        headColor: "#d9a986",
+        accentColor: "#5ea83b",
         active: false,
       },
     ],
@@ -326,6 +328,7 @@ export async function bootstrapLauncher(): Promise<BootstrapPayload> {
       },
     ],
     coldStartMs: Math.max(1, Math.round(performance.now() - start)),
+    appVersion: "0.4.0",
   };
 }
 
@@ -487,7 +490,9 @@ export async function searchModrinthMods(
     JSON.stringify([
       [`project_type:${projectType}`],
       [`versions:${mcVersion}`],
-      ...(projectType === "mod" ? [["categories:fabric"]] : []),
+      ...(projectType === "mod"
+        ? [["categories:fabric"]]
+        : [["categories:iris"]]),
     ])
   );
   const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(query)}&facets=${facets}&limit=12`;
@@ -515,16 +520,55 @@ export async function searchModrinthMods(
   }));
 }
 
+export async function checkUpdates(): Promise<UpdateCheckResult> {
+  if (isTauriRuntime()) {
+    return invoke<UpdateCheckResult>("check_updates");
+  }
+  return {
+    currentVersion: "0.4.0",
+    latestVersion: "0.4.0",
+    updateAvailable: false,
+    releaseNotes: "Preview web local (auto-update ativo no app desktop instalado).",
+    downloadUrl: null,
+    assetName: null,
+    assetSize: null,
+  };
+}
+
+export async function applyUpdate(
+  downloadUrl: string,
+  assetName: string
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("apply_update", { downloadUrl, assetName });
+  }
+  throw new Error("Auto-update disponível no app desktop instalado.");
+}
+
+export async function listenLaunchProgress(
+  onStage: (stage: string) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  const unlisten = await listen<{ stage: string }>("launch-progress", (e) => {
+    onStage(e.payload.stage);
+  });
+  return unlisten;
+}
+
 export async function prepareFastLaunch(
   profile: LauncherProfile,
   accountId: string | null,
-  azureClientId: string
+  azureClientId: string,
+  javaPath: string | null
 ): Promise<LaunchPreparationReport> {
   if (isTauriRuntime()) {
     return invoke<LaunchPreparationReport>("prepare_launch", {
       profile,
       accountId,
       azureClientId,
+      javaPath,
     });
   }
 
@@ -547,6 +591,8 @@ export async function prepareFastLaunch(
       playerUuid: null,
       licenseVerified: false,
       readyToLaunch: false,
+      launchedPid: null,
+      reusedAppdataMc: false,
       modsReady: profile.enabledMods.length,
       modsFromCache: profile.enabledMods.length,
       jvmArgs: [
@@ -575,6 +621,8 @@ export async function prepareFastLaunch(
       active.kind === "microsoft" ? active.licenseVerified : hasVerifiedMs,
     readyToLaunch:
       active.kind === "microsoft" ? active.licenseVerified : hasVerifiedMs,
+    launchedPid: null,
+    reusedAppdataMc: false,
     modsReady: profile.enabledMods.length,
     modsFromCache: profile.enabledMods.length,
     jvmArgs: [
@@ -586,8 +634,6 @@ export async function prepareFastLaunch(
     ],
     elapsedMs,
     message:
-      active.kind === "microsoft"
-        ? `Sessão oficial Microsoft (${active.username}) pronta em ${elapsedMs} ms.`
-        : `Perfil offline "${active.username}" preparado em ${elapsedMs} ms (modo local para instalações licenciadas, sem token Microsoft fabricado).`,
+      "Execute pelo aplicativo instalado Velox MC (.exe) para iniciar o processo Java do Minecraft.",
   };
 }

@@ -38,42 +38,53 @@ export function SkinPreview({
     const oy = compact ? 8 : 16;
 
     const drawStylized = () => {
-      // Hair / Head
-      ctx.fillStyle = skin.headColor;
+      const isAlex = skin.variant === "slim" || skin.id === "default-alex";
+      const skinTone = isAlex ? "#e5b899" : "#c69674";
+      const hairColor = isAlex ? "#d97724" : "#3a2518";
+      const eyeColor = isAlex ? "#3f8f29" : "#4b3ec4";
+      const shirtColor = isAlex ? "#5ea83b" : "#18a4b8";
+      const pantsColor = isAlex ? "#5d432c" : "#353a8a";
+      const shoeColor = isAlex ? "#4d3826" : "#4f4f59";
+
+      // Head + hair
+      ctx.fillStyle = skinTone;
       ctx.fillRect(ox + armW * scale, oy, 8 * scale, 8 * scale);
-      ctx.fillStyle = "#c9c4d6";
-      ctx.fillRect(ox + armW * scale, oy, 8 * scale, 3 * scale);
-      ctx.fillRect(ox + armW * scale, oy + 3 * scale, 2 * scale, 1 * scale);
-      ctx.fillRect(ox + (armW + 6) * scale, oy + 3 * scale, 2 * scale, 1 * scale);
-      // Glowing purple/accent eyes
+      ctx.fillStyle = hairColor;
+      ctx.fillRect(ox + armW * scale, oy, 8 * scale, 2.5 * scale);
+      ctx.fillRect(ox + armW * scale, oy + 2.5 * scale, 1.5 * scale, 1.5 * scale);
+      ctx.fillRect(ox + (armW + 6.5) * scale, oy + 2.5 * scale, 1.5 * scale, 1.5 * scale);
+      if (isAlex) {
+        ctx.fillRect(ox + (armW + 6) * scale, oy + 4 * scale, 2 * scale, 3 * scale);
+      }
+      // Eyes & mouth
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(ox + (armW + 1) * scale, oy + 4 * scale, 2 * scale, 1.5 * scale);
-      ctx.fillRect(ox + (armW + 5) * scale, oy + 4 * scale, 2 * scale, 1.5 * scale);
-      ctx.fillStyle = skin.accentColor;
-      ctx.fillRect(ox + (armW + 2) * scale, oy + 4 * scale, 1 * scale, 1.5 * scale);
-      ctx.fillRect(ox + (armW + 5) * scale, oy + 4 * scale, 1 * scale, 1.5 * scale);
+      ctx.fillRect(ox + (armW + 1) * scale, oy + 4 * scale, 2 * scale, 1 * scale);
+      ctx.fillRect(ox + (armW + 5) * scale, oy + 4 * scale, 2 * scale, 1 * scale);
+      ctx.fillStyle = eyeColor;
+      ctx.fillRect(ox + (armW + 2) * scale, oy + 4 * scale, 1 * scale, 1 * scale);
+      ctx.fillRect(ox + (armW + 5) * scale, oy + 4 * scale, 1 * scale, 1 * scale);
+      ctx.fillStyle = "#8a5a3c";
+      ctx.fillRect(ox + (armW + 3) * scale, oy + 6 * scale, 2 * scale, 1 * scale);
 
-      // Hoodie torso with V emblem
-      ctx.fillStyle = "#181822";
+      // Torso (Steve cyan shirt / Alex green tunic)
+      ctx.fillStyle = shirtColor;
       ctx.fillRect(ox + armW * scale, oy + 8 * scale, 8 * scale, 12 * scale);
-      ctx.fillStyle = skin.accentColor;
-      ctx.fillRect(ox + (armW + 2) * scale, oy + 10 * scale, 1.5 * scale, 4 * scale);
-      ctx.fillRect(ox + (armW + 4.5) * scale, oy + 10 * scale, 1.5 * scale, 4 * scale);
-      ctx.fillRect(ox + (armW + 3) * scale, oy + 14 * scale, 2 * scale, 2 * scale);
+      ctx.fillStyle = isAlex ? "#3e7824" : "#138596";
+      ctx.fillRect(ox + (armW + 3) * scale, oy + 8 * scale, 2 * scale, 2 * scale);
 
-      // Arms with purple cuffs
-      ctx.fillStyle = "#1f1f2b";
-      ctx.fillRect(ox, oy + 8 * scale, armW * scale, 12 * scale);
-      ctx.fillRect(ox + (armW + 8) * scale, oy + 8 * scale, armW * scale, 12 * scale);
-      ctx.fillStyle = skin.accentColor;
-      ctx.fillRect(ox, oy + 16 * scale, armW * scale, 2 * scale);
-      ctx.fillRect(ox + (armW + 8) * scale, oy + 16 * scale, armW * scale, 2 * scale);
+      // Arms (shirt sleeve + skin forearm)
+      ctx.fillStyle = shirtColor;
+      ctx.fillRect(ox, oy + 8 * scale, armW * scale, 4 * scale);
+      ctx.fillRect(ox + (armW + 8) * scale, oy + 8 * scale, armW * scale, 4 * scale);
+      ctx.fillStyle = skinTone;
+      ctx.fillRect(ox, oy + 12 * scale, armW * scale, 8 * scale);
+      ctx.fillRect(ox + (armW + 8) * scale, oy + 12 * scale, armW * scale, 8 * scale);
 
       // Legs & boots
-      ctx.fillStyle = "#14141d";
-      ctx.fillRect(ox + armW * scale, oy + 20 * scale, 4 * scale, 12 * scale);
-      ctx.fillRect(ox + (armW + 4) * scale, oy + 20 * scale, 4 * scale, 12 * scale);
-      ctx.fillStyle = skin.accentColor;
+      ctx.fillStyle = pantsColor;
+      ctx.fillRect(ox + armW * scale, oy + 20 * scale, 4 * scale, 10 * scale);
+      ctx.fillRect(ox + (armW + 4) * scale, oy + 20 * scale, 4 * scale, 10 * scale);
+      ctx.fillStyle = shoeColor;
       ctx.fillRect(ox + armW * scale, oy + 30 * scale, 4 * scale, 2 * scale);
       ctx.fillRect(ox + (armW + 4) * scale, oy + 30 * scale, 4 * scale, 2 * scale);
     };

@@ -3,7 +3,9 @@ mod auth;
 mod cache;
 mod java;
 mod launcher;
+mod mc_runtime;
 mod modrinth;
+mod updater;
 
 use accounts::{
     create_offline_profile, load_accounts_store, remove_account, set_active_account, AccountsStore,
@@ -15,9 +17,11 @@ use auth::{
 };
 use cache::{load_startup_cache, save_startup_cache, StartupCache};
 use java::{detect_java_installations, JavaInstallation};
-use launcher::{prepare_fast_launch, warm_mojang_manifest_cache, LaunchPreparationReport};
+use launcher::{prepare_and_launch_game, warm_mojang_manifest_cache, LaunchPreparationReport};
 use modrinth::{search_modrinth, ModrinthModInfo};
 use std::time::Instant;
+use tauri::AppHandle;
+use updater::{check_github_updates, download_and_install_update, UpdateCheckResult, CURRENT_VERSION};
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +30,7 @@ struct BootstrapPayload {
     accounts: AccountsStore,
     java_installations: Vec<JavaInstallation>,
     cold_start_ms: u128,
+    app_version: String,
 }
 
 #[derive(serde::Serialize)]
@@ -47,6 +52,7 @@ fn bootstrap_launcher() -> BootstrapPayload {
         accounts,
         java_installations,
         cold_start_ms: start.elapsed().as_millis(),
+        app_version: CURRENT_VERSION.to_string(),
     }
 }
 
@@ -71,11 +77,13 @@ async fn search_mods(
 
 #[tauri::command]
 async fn prepare_launch(
+    app: AppHandle,
     profile: cache::LauncherProfile,
     account_id: Option<String>,
     azure_client_id: String,
+    java_path: Option<String>,
 ) -> Result<LaunchPreparationReport, String> {
-    prepare_fast_launch(profile, account_id, azure_client_id).await
+    prepare_and_launch_game(&app, profile, account_id, azure_client_id, java_path).await
 }
 
 #[tauri::command]
@@ -121,6 +129,27 @@ async fn refresh_microsoft_session(
 }
 
 #[tauri::command]
+async fn check_updates() -> Result<UpdateCheckResult, String> {
+    check_github_updates().await
+}
+
+#[tauri::command]
+async fn apply_update(
+    app: AppHandle,
+    download_url: String,
+    asset_name: String,
+) -> Result<String, String> {
+    let msg = download_and_install_update(&download_url, &asset_name).await?;
+    // Exit current launcher cleanly after launching the NSIS installer so files can be replaced
+    let handle = app.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        handle.exit(0);
+    });
+    Ok(msg)
+}
+
+#[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     open_external_url(&url)
 }
@@ -141,6 +170,8 @@ pub fn run() {
             start_microsoft_login,
             poll_microsoft_login,
             refresh_microsoft_session,
+            check_updates,
+            apply_update,
             open_url
         ])
         .run(tauri::generate_context!())

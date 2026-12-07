@@ -1,12 +1,16 @@
 use serde::Serialize;
 use std::fs;
 use std::time::Instant;
+use tauri::{AppHandle, Emitter};
 
-use crate::accounts::{has_licensed_environment, load_accounts_store, AccountKind};
+use crate::accounts::{
+    has_licensed_environment, load_accounts_store, load_secret_tokens, AccountKind,
+};
 use crate::auth::ensure_valid_microsoft_session;
 use crate::cache::{app_data_dir, LauncherProfile};
-use crate::java::recommended_jvm_args;
-use crate::modrinth::ensure_mod_installed;
+use crate::java::{detect_java_installations, recommended_jvm_args};
+use crate::mc_runtime::{launch_minecraft_instance, SpawnGameRequest};
+use crate::modrinth::{ensure_mod_installed, ensure_shader_installed};
 
 const MOJANG_MANIFEST_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -22,6 +26,8 @@ pub struct LaunchPreparationReport {
     pub player_uuid: Option<String>,
     pub license_verified: bool,
     pub ready_to_launch: bool,
+    pub launched_pid: Option<u32>,
+    pub reused_appdata_mc: bool,
     pub mods_ready: usize,
     pub mods_from_cache: usize,
     pub jvm_args: Vec<String>,
@@ -29,11 +35,17 @@ pub struct LaunchPreparationReport {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LaunchProgressEvent {
+    stage: String,
+}
+
 /// Refreshes Mojang's official version manifest in the background and caches it locally.
 pub async fn warm_mojang_manifest_cache() -> Result<String, String> {
     let cache_path = app_data_dir().join("cache").join("version_manifest_v2.json");
     let client = reqwest::Client::builder()
-        .user_agent("VeloxMC/0.3.0")
+        .user_agent("VeloxMC/0.4.0")
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -50,13 +62,23 @@ pub async fn warm_mojang_manifest_cache() -> Result<String, String> {
     Ok(cache_path.to_string_lossy().to_string())
 }
 
-/// Prepares the optimized Fabric + Sodium/Iris engine for either an official Microsoft account
-/// (with automatic token renewal & license verification) or an independent local offline profile
-/// (strictly for licensed local installations without fabricating official tokens).
-pub async fn prepare_fast_launch(
+fn emit_stage(app: &AppHandle, msg: &str) {
+    let _ = app.emit(
+        "launch-progress",
+        LaunchProgressEvent {
+            stage: msg.to_string(),
+        },
+    );
+}
+
+/// Syncs Fabric optimization mods, ensures Mojang/Fabric runtime files (reusing %APPDATA%\.minecraft when available),
+/// and launches the actual Minecraft Java process!
+pub async fn prepare_and_launch_game(
+    app: &AppHandle,
     profile: LauncherProfile,
     account_id: Option<String>,
     azure_client_id: String,
+    java_path: Option<String>,
 ) -> Result<LaunchPreparationReport, String> {
     let start = Instant::now();
     let store = load_accounts_store();
@@ -66,7 +88,80 @@ pub async fn prepare_fast_launch(
         .as_deref()
         .and_then(|id| store.accounts.iter().find(|a| a.id == id).cloned());
 
-    // Sync open-source Modrinth performance mods in parallel
+    let jvm_args = recommended_jvm_args(&profile.jvm_preset, profile.memory_mb);
+
+    // 1. Validate account session before launching
+    let (auth_mode, player_name, player_uuid, license_verified, user_type, access_token) =
+        match active_account {
+            Some(acc) if acc.kind == AccountKind::Microsoft => {
+                emit_stage(app, "Validando sessão oficial Microsoft...");
+                let refreshed =
+                    ensure_valid_microsoft_session(&azure_client_id, &acc.id).await?;
+                let secrets = load_secret_tokens(&refreshed.id)?;
+                (
+                    "microsoft".to_string(),
+                    refreshed.username,
+                    refreshed.uuid,
+                    refreshed.license_verified,
+                    "msa".to_string(),
+                    secrets.mc_access_token,
+                )
+            }
+            Some(acc) => {
+                let licensed_env = has_licensed_environment(&store);
+                if !licensed_env {
+                    let elapsed_ms = start.elapsed().as_millis();
+                    return Ok(LaunchPreparationReport {
+                        profile_id: profile.id,
+                        mc_version: profile.mc_version,
+                        loader: format!("{} {}", profile.loader, profile.loader_version),
+                        auth_mode: "offline".into(),
+                        player_name: Some(acc.username),
+                        player_uuid: Some(acc.uuid),
+                        license_verified: false,
+                        ready_to_launch: false,
+                        launched_pid: None,
+                        reused_appdata_mc: false,
+                        mods_ready: 0,
+                        mods_from_cache: 0,
+                        jvm_args,
+                        elapsed_ms,
+                        message: "Nenhuma instalação oficial local (.minecraft) ou conta Microsoft licenciada detectada para iniciar o modo offline.".into(),
+                    });
+                }
+                (
+                    "offline".to_string(),
+                    acc.username,
+                    acc.uuid,
+                    true,
+                    "legacy".to_string(),
+                    "0".to_string(),
+                )
+            }
+            None => {
+                let elapsed_ms = start.elapsed().as_millis();
+                return Ok(LaunchPreparationReport {
+                    profile_id: profile.id,
+                    mc_version: profile.mc_version,
+                    loader: format!("{} {}", profile.loader, profile.loader_version),
+                    auth_mode: "none".into(),
+                    player_name: None,
+                    player_uuid: None,
+                    license_verified: false,
+                    ready_to_launch: false,
+                    launched_pid: None,
+                    reused_appdata_mc: false,
+                    mods_ready: 0,
+                    mods_from_cache: 0,
+                    jvm_args,
+                    elapsed_ms,
+                    message: "Selecione uma conta Microsoft ou um perfil offline para iniciar o jogo.".into(),
+                });
+            }
+        };
+
+    // 2. Sync open-source Modrinth performance mods (Sodium, Iris, Lithium, etc.) into the instance mods/ folder
+    emit_stage(app, "Sincronizando Sodium, Iris e otimizações...");
     let mut handles = Vec::new();
     for slug in profile.enabled_mods.clone() {
         let profile_id = profile.id.clone();
@@ -87,83 +182,61 @@ pub async fn prepare_fast_launch(
         }
     }
 
-    let jvm_args = recommended_jvm_args(&profile.jvm_preset, profile.memory_mb);
+    // 2b. Download & pre-configure selected Iris shaderpack from Modrinth
+    if let Some(shader_slug) = profile.active_shader.as_deref().filter(|s| !s.is_empty() && *s != "none") {
+        emit_stage(app, &format!("Sincronizando shader Iris ({})...", shader_slug));
+        let _ = ensure_shader_installed(&profile.id, shader_slug, &profile.mc_version).await;
+    }
 
-    let report = match active_account {
-        Some(acc) if acc.kind == AccountKind::Microsoft => {
-            let refreshed = ensure_valid_microsoft_session(&azure_client_id, &acc.id).await?;
-            let elapsed_ms = start.elapsed().as_millis();
-            LaunchPreparationReport {
-                profile_id: profile.id,
-                mc_version: profile.mc_version,
-                loader: format!("{} {}", profile.loader, profile.loader_version),
-                auth_mode: "microsoft".into(),
-                player_name: Some(refreshed.username.clone()),
-                player_uuid: Some(refreshed.uuid.clone()),
-                license_verified: refreshed.license_verified,
-                ready_to_launch: refreshed.license_verified,
-                mods_ready,
-                mods_from_cache,
-                jvm_args,
-                elapsed_ms,
-                message: format!(
-                    "Sessão oficial Microsoft ({}) validada e engine pronta em {} ms ({} mods em cache).",
-                    refreshed.username, elapsed_ms, mods_from_cache
-                ),
-            }
-        }
-        Some(acc) => {
-            let licensed_env = has_licensed_environment(&store);
-            let elapsed_ms = start.elapsed().as_millis();
-            let message = if licensed_env {
-                format!(
-                    "Perfil offline \"{}\" pronto para instalação licenciada local em {} ms (sem token Microsoft fabricado).",
-                    acc.username, elapsed_ms
-                )
-            } else {
-                format!(
-                    "Perfil offline \"{}\" preparado em {} ms. Para iniciar o jogo no modo offline, conecte uma conta Microsoft licenciada ao menos uma vez ou utilize uma instalação oficial local do Minecraft.",
-                    acc.username, elapsed_ms
-                )
-            };
-            LaunchPreparationReport {
-                profile_id: profile.id,
-                mc_version: profile.mc_version,
-                loader: format!("{} {}", profile.loader, profile.loader_version),
-                auth_mode: "offline".into(),
-                player_name: Some(acc.username),
-                player_uuid: Some(acc.uuid),
-                license_verified: licensed_env,
-                ready_to_launch: licensed_env,
-                mods_ready,
-                mods_from_cache,
-                jvm_args,
-                elapsed_ms,
-                message,
-            }
-        }
-        None => {
-            let elapsed_ms = start.elapsed().as_millis();
-            LaunchPreparationReport {
-                profile_id: profile.id,
-                mc_version: profile.mc_version,
-                loader: format!("{} {}", profile.loader, profile.loader_version),
-                auth_mode: "none".into(),
-                player_name: None,
-                player_uuid: None,
-                license_verified: false,
-                ready_to_launch: false,
-                mods_ready,
-                mods_from_cache,
-                jvm_args,
-                elapsed_ms,
-                message: format!(
-                    "Engine pronta em {} ms. Selecione uma conta Microsoft oficial ou um perfil offline na aba Contas.",
-                    elapsed_ms
-                ),
-            }
-        }
-    };
+    // 3. Resolve Java 21 path
+    let resolved_java = java_path
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| detect_java_installations().first().map(|j| j.path.clone()))
+        .ok_or_else(|| "Nenhum Java 21 encontrado. Instale o OpenJDK 21 para rodar o Minecraft 1.21+.".to_string())?;
 
-    Ok(report)
+    // 4. Resolve Mojang + Fabric libraries/assets (reusing %APPDATA%\.minecraft) and spawn Java!
+    let spawned = launch_minecraft_instance(
+        SpawnGameRequest {
+            profile_id: profile.id.clone(),
+            mc_version: profile.mc_version.clone(),
+            fabric_loader_version: profile.loader_version.clone(),
+            java_path: resolved_java,
+            jvm_args: jvm_args.clone(),
+            username: player_name.clone(),
+            uuid: player_uuid.clone(),
+            user_type,
+            access_token,
+        },
+        |stage| emit_stage(app, stage),
+    )
+    .await?;
+
+    let elapsed_ms = start.elapsed().as_millis();
+    emit_stage(app, &format!("Minecraft iniciado (PID {})!", spawned.pid));
+
+    Ok(LaunchPreparationReport {
+        profile_id: profile.id,
+        mc_version: profile.mc_version.clone(),
+        loader: format!("{} {}", profile.loader, profile.loader_version),
+        auth_mode,
+        player_name: Some(player_name.clone()),
+        player_uuid: Some(player_uuid),
+        license_verified,
+        ready_to_launch: true,
+        launched_pid: Some(spawned.pid),
+        reused_appdata_mc: spawned.reused_appdata_mc,
+        mods_ready,
+        mods_from_cache,
+        jvm_args,
+        elapsed_ms,
+        message: format!(
+            "Minecraft {} iniciado como {} (PID {}, {} bibliotecas, {} mods prontos em {} ms)!",
+            profile.mc_version,
+            player_name,
+            spawned.pid,
+            spawned.classpath_entries,
+            mods_ready,
+            elapsed_ms
+        ),
+    })
 }

@@ -65,10 +65,17 @@ pub async fn search_modrinth(
     project_type: &str,
 ) -> Result<Vec<ModrinthModInfo>, String> {
     let client = http_client()?;
-    let facets = format!(
-        "[[\"project_type:{}\"],[\"versions:{}\"],[\"categories:fabric\"]]",
-        project_type, mc_version
-    );
+    let facets = if project_type == "shader" {
+        format!(
+            "[[\"project_type:shader\"],[\"versions:{}\"],[\"categories:iris\"]]",
+            mc_version
+        )
+    } else {
+        format!(
+            "[[\"project_type:{}\"],[\"versions:{}\"],[\"categories:fabric\"]]",
+            project_type, mc_version
+        )
+    };
     let url = format!("{}/search", MODRINTH_API);
     let resp = client
         .get(url)
@@ -94,6 +101,77 @@ pub async fn search_modrinth(
             project_type: h.project_type,
         })
         .collect())
+}
+
+/// Downloads a Modrinth Iris-compatible shaderpack into `shaderpacks/` and writes `config/iris.properties`.
+pub async fn ensure_shader_installed(
+    profile_id: &str,
+    slug: &str,
+    mc_version: &str,
+) -> Result<SyncModResult, String> {
+    let instance_dir = app_data_dir().join("instances").join(profile_id);
+    let shader_dir = instance_dir.join("shaderpacks");
+    let config_dir = instance_dir.join("config");
+    fs::create_dir_all(&shader_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
+
+    let client = http_client()?;
+    let url = format!("{}/project/{}/version", MODRINTH_API, slug);
+    let loaders = "[\"iris\"]";
+    let versions = format!("[\"{}\"]", mc_version);
+
+    let resp = client
+        .get(&url)
+        .query(&[("loaders", loaders), ("game_versions", versions.as_str())])
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut entries: Vec<VersionEntry> = resp.json().await.unwrap_or_default();
+    if entries.is_empty() {
+        // Fallback: latest iris-compatible release for any MC version (shaders are mostly cross-version)
+        let fallback_resp = client
+            .get(&url)
+            .query(&[("loaders", loaders)])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        entries = fallback_resp.json().await.map_err(|e| e.to_string())?;
+    }
+
+    let primary_file = entries
+        .first()
+        .and_then(|v| v.files.iter().find(|f| f.primary).or(v.files.first()))
+        .ok_or_else(|| format!("Shader {} não encontrado para Iris no Modrinth.", slug))?;
+
+    let target = shader_dir.join(&primary_file.filename);
+    let cached = if target.exists() {
+        true
+    } else {
+        let bytes = client
+            .get(&primary_file.url)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .bytes()
+            .await
+            .map_err(|e| e.to_string())?;
+        fs::write(&target, &bytes).map_err(|e| e.to_string())?;
+        false
+    };
+
+    // Pre-select shader in Iris config automatically
+    let iris_props = format!(
+        "shaderPack={}\nenableShaders=true\n",
+        primary_file.filename
+    );
+    let _ = fs::write(config_dir.join("iris.properties"), iris_props);
+
+    Ok(SyncModResult {
+        slug: slug.into(),
+        filename: primary_file.filename.clone(),
+        cached,
+    })
 }
 
 /// Resolves and downloads a Fabric mod (e.g., sodium, iris, lithium) from Modrinth into the instance mods/ cache.

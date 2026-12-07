@@ -189,31 +189,23 @@ export function VeloxWordmark({ size = "lg" }: { size?: "md" | "lg" }) {
   const isLg = size === "lg";
   return (
     <div className="inline-flex flex-col items-center select-none">
-      <div className="flex items-center gap-1">
-        <PixelAmethystIcon className={isLg ? "h-5 w-5" : "h-4 w-4"} />
-        <span
-          className={`mc-font font-black uppercase tracking-wider text-zinc-100 ${
-            isLg ? "text-4xl leading-none" : "text-2xl leading-none"
-          }`}
-          style={{
-            textShadow: "0 4px 0 #14141c, 3px 3px 0 #0a0a0e",
-          }}
-        >
-          VELOX
-        </span>
+      <div className="flex items-center gap-2">
+        <PixelVeloxCrest className={isLg ? "h-10 w-10" : "h-7 w-7"} />
+        <div className="flex flex-col leading-none">
+          <span
+            className={`mc-font font-black uppercase tracking-wider text-zinc-100 ${
+              isLg ? "text-4xl leading-none" : "text-2xl leading-none"
+            }`}
+            style={{
+              textShadow: "0 4px 0 #14141c, 3px 3px 0 #0a0a0e",
+            }}
+          >
+            VELOX <span className="text-[#b482ff]">MC</span>
+          </span>
+        </div>
       </div>
-      <span
-        className={`mc-font -mt-1 font-black uppercase tracking-widest text-[#b482ff] ${
-          isLg ? "text-3xl leading-none" : "text-xl leading-none"
-        }`}
-        style={{
-          textShadow: "0 3px 0 #2b0d59, 2px 2px 0 #090612",
-        }}
-      >
-        MC
-      </span>
       <div className="mt-1.5 border-2 border-[#0d0718] bg-[#2a154d] px-4 py-0.5 text-[10px] font-bold tracking-[0.28em] text-[#e5d0ff] shadow-[inset_1px_1px_0_#a96cff]">
-        LAUNCHER
+        VELOX MC LAUNCHER
       </div>
     </div>
   );

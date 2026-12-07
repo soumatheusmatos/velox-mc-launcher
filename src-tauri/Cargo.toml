@@ -1,6 +1,6 @@
 [package]
 name = "velox-mc-launcher"
-version = "0.1.0"
+version = "0.4.0"
 description = "Fast-startup Minecraft Launcher with Fabric, Sodium, Iris, Skins & Lunar-style HUD config"
 edition = "2021"
 

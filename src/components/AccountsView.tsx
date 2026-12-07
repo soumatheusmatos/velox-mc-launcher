@@ -170,9 +170,9 @@ export function AccountsView({
           </button>
           <button
             onClick={onOpenAuthScreen}
-            className="mc-stone-btn px-3 py-2 text-xs font-semibold text-zinc-300 cursor-pointer"
+            className="mc-stone-btn px-3 py-2 text-xs font-bold text-red-300 hover:text-red-200 cursor-pointer"
           >
-            Tela de Login
+            Logout
           </button>
         </div>
       </div>

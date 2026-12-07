@@ -87,6 +87,17 @@ export interface BootstrapPayload {
   accounts: AccountsStore;
   javaInstallations: JavaInstallation[];
   coldStartMs: number;
+  appVersion: string;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseNotes: string;
+  downloadUrl: string | null;
+  assetName: string | null;
+  assetSize: number | null;
 }
 
 export interface ModrinthModInfo {
@@ -107,6 +118,8 @@ export interface LaunchPreparationReport {
   playerUuid: string | null;
   licenseVerified: boolean;
   readyToLaunch: boolean;
+  launchedPid: number | null;
+  reusedAppdataMc: boolean;
   modsReady: number;
   modsFromCache: number;
   jvmArgs: string[];
