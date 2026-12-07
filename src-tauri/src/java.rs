@@ -1,7 +1,12 @@
 use serde::Serialize;
 use std::env;
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +61,11 @@ pub fn detect_java_installations() -> Vec<JavaInstallation> {
         if !exe.exists() {
             continue;
         }
-        if let Ok(output) = Command::new(&exe).arg("-version").output() {
+        let mut ver_cmd = Command::new(&exe);
+        ver_cmd.arg("-version");
+        #[cfg(target_os = "windows")]
+        ver_cmd.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(output) = ver_cmd.output() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let first_line = stderr.lines().next().unwrap_or("Unknown").trim().to_string();
             let major = parse_major_version(&first_line);

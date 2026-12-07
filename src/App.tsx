@@ -13,6 +13,8 @@ import {
   checkUpdates,
   CORE_ENGINE_MODS,
   deleteAccount,
+  detectJavaInstallations,
+  formatErr,
   getDefaultCache,
   getMinecraftVersions,
   listenLaunchProgress,
@@ -125,11 +127,11 @@ export default function App() {
     accounts: [],
   });
   const [showAuthScreen, setShowAuthScreen] = useState(false);
-  const [guestBypassed, setGuestBypassed] = useState(false);
+  const guestBypassedRef = useRef(false);
 
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
   const [coldStartMs, setColdStartMs] = useState<number>(1);
-  const [appVersion, setAppVersion] = useState<string>("0.4.0");
+  const [appVersion, setAppVersion] = useState<string>("0.5.2");
   const [launching, setLaunching] = useState(false);
   const [launchStage, setLaunchStage] = useState<string | null>(null);
   const [launchReport, setLaunchReport] =
@@ -186,10 +188,28 @@ export default function App() {
       setAccountsStore(payload.accounts);
       setJavaList(payload.javaInstallations);
       setColdStartMs(payload.coldStartMs);
-      setAppVersion(payload.appVersion || "0.4.0");
-      if (payload.accounts.accounts.length === 0 && !guestBypassed) {
+      setAppVersion(payload.appVersion || "0.5.2");
+      if (payload.accounts.accounts.length === 0 && !guestBypassedRef.current) {
         setShowAuthScreen(true);
       }
+      // Async background Java detection (never blocks initial render or startup)
+      void detectJavaInstallations()
+        .then((detected) => {
+          if (!active) return;
+          setJavaList(detected);
+          if (
+            detected.length > 0 &&
+            (!payload.state.javaPath || !payload.state.javaPath.trim())
+          ) {
+            setState((prev) => {
+              if (prev.javaPath && prev.javaPath.trim()) return prev;
+              const next = { ...prev, javaPath: detected[0].path };
+              void persistLauncherState(next);
+              return next;
+            });
+          }
+        })
+        .catch(() => {});
       if (payload.state.prewarmManifestCache) {
         void warmCacheBackground();
       }
@@ -212,7 +232,7 @@ export default function App() {
       active = false;
       if (unlisten) unlisten();
     };
-  }, [guestBypassed]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -337,10 +357,7 @@ export default function App() {
       const chosen = store.accounts.find((a) => a.id === accountId);
       if (chosen) notify(`Perfil ativo: ${chosen.username}`, "info");
     } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Erro ao alternar conta.",
-        "warn"
-      );
+      notify(formatErr(err, "Erro ao alternar conta."), "warn");
     }
   };
 
@@ -350,10 +367,7 @@ export default function App() {
       setAccountsStore(store);
       notify("Conta removida.", "info");
     } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Erro ao remover conta.",
-        "warn"
-      );
+      notify(formatErr(err, "Erro ao remover conta."), "warn");
     }
   };
 
@@ -364,10 +378,7 @@ export default function App() {
       syncImportedSkin(res.account);
       notify(`Sessão de ${res.account.username} renovada.`, "success");
     } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Falha ao renovar sessão.",
-        "warn"
-      );
+      notify(formatErr(err, "Falha ao renovar sessão."), "warn");
     }
   };
 
@@ -427,10 +438,7 @@ export default function App() {
         setShowAuthScreen(true);
       }
     } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Erro ao iniciar o Minecraft.",
-        "warn"
-      );
+      notify(formatErr(err, "Erro ao iniciar o Minecraft."), "warn");
     } finally {
       setLaunching(false);
       setLaunchStage(null);
@@ -449,10 +457,7 @@ export default function App() {
         res.updateAvailable ? "success" : "info"
       );
     } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Falha ao checar atualizações.",
-        "warn"
-      );
+      notify(formatErr(err, "Falha ao checar atualizações."), "warn");
     } finally {
       setCheckingUpdate(false);
     }
@@ -469,10 +474,7 @@ export default function App() {
       );
       notify(msg, "success");
     } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Erro ao aplicar atualização.",
-        "warn"
-      );
+      notify(formatErr(err, "Erro ao aplicar atualização."), "warn");
       setApplyingUpdate(false);
     }
   };
@@ -557,8 +559,8 @@ export default function App() {
         setModSubTab("browse");
         setModResults(hits);
       }
-    } catch {
-      notify("Falha ao consultar a API do Modrinth.", "warn");
+    } catch (err) {
+      notify(formatErr(err, "Falha ao consultar a API do Modrinth."), "warn");
     } finally {
       setSearchingMods(false);
     }
@@ -640,11 +642,11 @@ export default function App() {
           onUploadLocalSkin={handleSkinUpload}
           onSelectExistingAccount={handleSelectAccount}
           onContinueWithoutAccount={() => {
-            setGuestBypassed(true);
+            guestBypassedRef.current = true;
             setShowAuthScreen(false);
           }}
           onEnterLauncher={() => {
-            setGuestBypassed(true);
+            guestBypassedRef.current = true;
             setShowAuthScreen(false);
           }}
         />

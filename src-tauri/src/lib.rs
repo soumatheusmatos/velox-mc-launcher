@@ -46,18 +46,23 @@ struct RefreshResult {
 #[tauri::command]
 fn bootstrap_launcher() -> BootstrapPayload {
     let start = Instant::now();
-    let java_installations = detect_java_installations();
-    let preferred_java = java_installations.first().map(|j| j.path.clone());
-    let state = load_startup_cache(preferred_java);
+    let state = load_startup_cache(None);
     let accounts = load_accounts_store();
     init_menu_presence_async(state.discord_rpc_enabled);
     BootstrapPayload {
         state,
         accounts,
-        java_installations,
+        java_installations: Vec::new(),
         cold_start_ms: start.elapsed().as_millis(),
         app_version: CURRENT_VERSION.to_string(),
     }
+}
+
+#[tauri::command]
+async fn detect_java_async() -> Vec<JavaInstallation> {
+    tokio::task::spawn_blocking(detect_java_installations)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -178,6 +183,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             bootstrap_launcher,
+            detect_java_async,
             persist_launcher_state,
             warm_cache_background,
             search_mods,

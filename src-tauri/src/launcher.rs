@@ -200,11 +200,19 @@ pub async fn prepare_and_launch_game(
         }
     }
 
-    // 3. Resolve Java 21 path
-    let resolved_java = java_path
-        .filter(|p| !p.trim().is_empty())
-        .or_else(|| detect_java_installations().first().map(|j| j.path.clone()))
-        .ok_or_else(|| "Nenhum Java 21 encontrado. Instale o OpenJDK 21 para rodar o Minecraft 1.21+.".to_string())?;
+    // 3. Resolve Java 21 path (off main thread if fallback detection is needed)
+    let resolved_java = match java_path.filter(|p| !p.trim().is_empty()) {
+        Some(p) => p,
+        None => tokio::task::spawn_blocking(detect_java_installations)
+            .await
+            .ok()
+            .and_then(|list| list.into_iter().next())
+            .map(|j| j.path)
+            .ok_or_else(|| {
+                "Nenhum Java 21 encontrado. Instale o OpenJDK 21 para rodar o Minecraft 1.21+."
+                    .to_string()
+            })?,
+    };
 
     // 4. Resolve Mojang + Fabric libraries/assets (reusing %APPDATA%\.minecraft) and spawn Java!
     let spawned = launch_minecraft_instance(

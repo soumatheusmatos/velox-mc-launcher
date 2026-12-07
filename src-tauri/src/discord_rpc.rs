@@ -36,11 +36,10 @@ fn ensure_connected(guard: &mut RpcState) -> bool {
     if guard.client.is_some() {
         return true;
     }
-    if let Ok(mut cli) = DiscordIpcClient::new(VELOX_DISCORD_APP_ID) {
-        if cli.connect().is_ok() {
-            guard.client = Some(cli);
-            return true;
-        }
+    let mut cli = DiscordIpcClient::new(VELOX_DISCORD_APP_ID);
+    if cli.connect().is_ok() {
+        guard.client = Some(cli);
+        return true;
     }
     false
 }
@@ -73,15 +72,18 @@ pub fn set_menu_presence(detail: &str) {
             return;
         }
         let start = guard.session_start;
-        if let Some(cli) = guard.client.as_mut() {
+        let failed = if let Some(cli) = guard.client.as_mut() {
             let payload = activity::Activity::new()
                 .details(detail)
                 .state("No menu · Velox MC Launcher")
                 .timestamps(activity::Timestamps::new().start(start));
-            if cli.set_activity(payload).is_err() {
-                // Reconnect cleanly on next update if Discord restarted
-                guard.client = None;
-            }
+            cli.set_activity(payload).is_err()
+        } else {
+            false
+        };
+        if failed {
+            // Reconnect cleanly on next update if Discord restarted
+            guard.client = None;
         }
     }
 }
@@ -97,14 +99,17 @@ pub fn set_playing_presence(mc_version: &str, profile_name: &str) {
             let started = unix_now_i64();
             let details = format!("Jogando Minecraft {}", ver);
             let state = format!("{} · Fabric + Sodium", prof);
-            if let Some(cli) = guard.client.as_mut() {
+            let failed = if let Some(cli) = guard.client.as_mut() {
                 let payload = activity::Activity::new()
                     .details(&details)
                     .state(&state)
                     .timestamps(activity::Timestamps::new().start(started));
-                if cli.set_activity(payload).is_err() {
-                    guard.client = None;
-                }
+                cli.set_activity(payload).is_err()
+            } else {
+                false
+            };
+            if failed {
+                guard.client = None;
             }
         }
     });

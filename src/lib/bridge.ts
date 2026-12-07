@@ -5,6 +5,7 @@ import type {
   BootstrapPayload,
   CoreEngineMod,
   DeviceCodeStart,
+  JavaInstallation,
   LaunchPreparationReport,
   LauncherProfile,
   MinecraftVersionInfo,
@@ -108,6 +109,27 @@ export const SHADER_PRESETS = [
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export function formatErr(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message;
+  if (typeof err === "string" && err.trim()) return err;
+  return fallback;
+}
+
+const FALLBACK_JAVA_INSTALLATIONS: JavaInstallation[] = [
+  {
+    path: "C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
+    version: 'openjdk version "21.0.12.1" LTS',
+    major: 21,
+  },
+];
+
+export async function detectJavaInstallations(): Promise<JavaInstallation[]> {
+  if (isTauriRuntime()) {
+    return invoke<JavaInstallation[]>("detect_java_async");
+  }
+  return FALLBACK_JAVA_INSTALLATIONS;
 }
 
 export function getDefaultCache(): StartupCache {
@@ -322,15 +344,9 @@ export async function bootstrapLauncher(): Promise<BootstrapPayload> {
   return {
     state,
     accounts: loadLocalAccounts(),
-    javaInstallations: [
-      {
-        path: "C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.12.101-hotspot\\bin\\java.exe",
-        version: 'openjdk version "21.0.12.1" LTS',
-        major: 21,
-      },
-    ],
+    javaInstallations: [],
     coldStartMs: Math.max(1, Math.round(performance.now() - start)),
-    appVersion: "0.4.0",
+    appVersion: "0.5.2",
   };
 }
 
@@ -579,8 +595,8 @@ export async function checkUpdates(): Promise<UpdateCheckResult> {
     return invoke<UpdateCheckResult>("check_updates");
   }
   return {
-    currentVersion: "0.4.0",
-    latestVersion: "0.4.0",
+    currentVersion: "0.5.2",
+    latestVersion: "0.5.2",
     updateAvailable: false,
     releaseNotes: "Preview web local (auto-update ativo no app desktop instalado).",
     downloadUrl: null,

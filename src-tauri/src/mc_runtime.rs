@@ -6,6 +6,12 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
 use crate::cache::app_data_dir;
 
 const MOJANG_MANIFEST_URL: &str =
@@ -643,8 +649,9 @@ where
 
     // 6. Spawn the real Minecraft Java + Fabric JVM process!
     on_progress(&format!(
-        "Iniciando Minecraft {} (Fabric + Sodium)...",
-        req.mc_version
+        "Iniciando Minecraft {} ({})...",
+        req.mc_version,
+        if use_fabric { "Fabric + Sodium" } else { "Vanilla" }
     ));
     let natives_dir = velox_data.join("natives").join(&req.mc_version);
     let _ = fs::create_dir_all(&natives_dir);
@@ -656,8 +663,22 @@ where
         .collect::<Vec<_>>()
         .join(cp_sep);
 
-    let mut cmd = Command::new(&req.java_path);
+    let java_bin = if cfg!(target_os = "windows") {
+        let p = Path::new(&req.java_path);
+        let javaw = p.with_file_name("javaw.exe");
+        if javaw.exists() {
+            javaw.to_string_lossy().to_string()
+        } else {
+            req.java_path.clone()
+        }
+    } else {
+        req.java_path.clone()
+    };
+
+    let mut cmd = Command::new(&java_bin);
     cmd.current_dir(&instance_dir);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
 
     for arg in &req.jvm_args {
         cmd.arg(arg);
@@ -665,7 +686,7 @@ where
 
     cmd.arg(format!("-Djava.library.path={}", natives_dir.to_string_lossy()))
         .arg("-Dminecraft.launcher.brand=VeloxMC")
-        .arg("-Dminecraft.launcher.version=0.5.1")
+        .arg(format!("-Dminecraft.launcher.version={}", env!("CARGO_PKG_VERSION")))
         .arg("-cp")
         .arg(&cp_string)
         .arg(&main_class)

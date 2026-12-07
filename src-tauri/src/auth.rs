@@ -1,5 +1,10 @@
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 use std::process::Command;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 use crate::accounts::{
     load_accounts_store, load_secret_tokens, now_unix_secs, upsert_microsoft_account, AccountKind,
@@ -97,6 +102,7 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
     {
         Command::new("cmd")
             .args(["/C", "start", "", url])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| e.to_string())?;
     }

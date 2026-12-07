@@ -1,7 +1,7 @@
 {
   "name": "velox-mc-launcher",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Fast-startup Minecraft Launcher (Tauri v2 + Fabric + Sodium, official Microsoft accounts)",
   "type": "module",
   "scripts": {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Upload } from "lucide-react";
 import {
   createOfflineAccount,
+  formatErr,
   openExternalUrl,
   pollMicrosoftLogin,
   startMicrosoftLogin,
@@ -194,7 +195,7 @@ export function AuthScreen({
           window.clearInterval(timer);
           setFlow(null);
           const classified = classifyAuthError(
-            err instanceof Error ? err.message : "Erro ao conectar com a Microsoft."
+            formatErr(err, "Erro ao conectar com a Microsoft.")
           );
           setAuthState(classified.state);
           setFeedbackTitle(classified.title);
@@ -244,7 +245,7 @@ export function AuthScreen({
       await openExternalUrl(started.verificationUri);
     } catch (err) {
       const classified = classifyAuthError(
-        err instanceof Error ? err.message : "Falha ao conectar à Microsoft."
+        formatErr(err, "Falha ao conectar à Microsoft.")
       );
       setAuthState(classified.state);
       setFeedbackTitle(classified.title);
@@ -266,9 +267,7 @@ export function AuthScreen({
       setFeedbackDetail(`Entrando como ${offlineClean}...`);
       triggerCinematicEnter();
     } catch (err) {
-      setOfflineError(
-        err instanceof Error ? err.message : "Não foi possível criar o perfil."
-      );
+      setOfflineError(formatErr(err, "Não foi possível criar o perfil."));
     } finally {
       setOfflineSubmitting(false);
     }

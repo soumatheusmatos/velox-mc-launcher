@@ -1,6 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+#[cfg(target_os = "windows")]
 use std::process::Command;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 use crate::cache::app_data_dir;
 
@@ -165,6 +171,7 @@ pub async fn download_and_install_update(
     #[cfg(target_os = "windows")]
     {
         Command::new(&target_file)
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Falha ao executar instalador de atualização: {}", e))?;
     }
