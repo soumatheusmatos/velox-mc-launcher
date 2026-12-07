@@ -20,6 +20,7 @@ import {
   refreshMicrosoftSession,
   searchModrinthMods,
   selectAccount,
+  setDiscordRpcEnabled,
   SHADER_PRESETS,
   warmCacheBackground,
 } from "./lib/bridge";
@@ -1778,6 +1779,7 @@ export default function App() {
                 </div>
 
                 <input
+                  type="password"
                   value={state.azureClientId}
                   onChange={(e) =>
                     updateState((prev) => ({
@@ -1785,7 +1787,7 @@ export default function App() {
                       azureClientId: e.target.value,
                     }))
                   }
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  placeholder="Client ID configurado"
                   className="w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-[#8a3dff]"
                 />
               </div>
@@ -1910,6 +1912,36 @@ export default function App() {
                       )}
                     </select>
                   </div>
+                </div>
+
+                {/* Discord Rich Presence Toggle */}
+                <div className="mc-panel-dark flex items-center justify-between p-3.5">
+                  <div>
+                    <p className="text-xs font-bold text-white">
+                      Discord Rich Presence
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      Exibe no seu perfil do Discord que você está no Velox MC e
+                      qual versão do Minecraft está jogando.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={state.discordRpcEnabled}
+                    onChange={() => {
+                      const nextVal = !state.discordRpcEnabled;
+                      updateState((prev) => ({
+                        ...prev,
+                        discordRpcEnabled: nextVal,
+                      }));
+                      void setDiscordRpcEnabled(nextVal);
+                      notify(
+                        nextVal
+                          ? "Discord Rich Presence ativado."
+                          : "Discord Rich Presence desativado.",
+                        "info"
+                      );
+                    }}
+                  />
                 </div>
 
                 {/* Disable Animations Option (Requirement #4) */}

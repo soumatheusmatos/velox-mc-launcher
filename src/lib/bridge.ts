@@ -120,6 +120,7 @@ export function getDefaultCache(): StartupCache {
     closeOnLaunch: false,
     prewarmManifestCache: true,
     reduceAnimations: false,
+    discordRpcEnabled: true,
     profiles: [
       {
         id: "velox-1.21.4",
@@ -543,6 +544,12 @@ export async function applyUpdate(
     return invoke<string>("apply_update", { downloadUrl, assetName });
   }
   throw new Error("Auto-update disponível no app desktop instalado.");
+}
+
+export async function setDiscordRpcEnabled(enabled: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("set_discord_rpc", { enabled });
+  }
 }
 
 export async function listenLaunchProgress(

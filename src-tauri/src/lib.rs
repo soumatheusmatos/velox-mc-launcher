@@ -1,6 +1,7 @@
 mod accounts;
 mod auth;
 mod cache;
+mod discord_rpc;
 mod java;
 mod launcher;
 mod mc_runtime;
@@ -16,6 +17,7 @@ use auth::{
     DeviceCodeStart, PollLoginResult,
 };
 use cache::{load_startup_cache, save_startup_cache, StartupCache};
+use discord_rpc::{init_menu_presence_async, set_menu_presence, set_rpc_enabled};
 use java::{detect_java_installations, JavaInstallation};
 use launcher::{prepare_and_launch_game, warm_mojang_manifest_cache, LaunchPreparationReport};
 use modrinth::{search_modrinth, ModrinthModInfo};
@@ -47,6 +49,7 @@ fn bootstrap_launcher() -> BootstrapPayload {
     let preferred_java = java_installations.first().map(|j| j.path.clone());
     let state = load_startup_cache(preferred_java);
     let accounts = load_accounts_store();
+    init_menu_presence_async(state.discord_rpc_enabled);
     BootstrapPayload {
         state,
         accounts,
@@ -150,6 +153,14 @@ async fn apply_update(
 }
 
 #[tauri::command]
+fn set_discord_rpc(enabled: bool) {
+    set_rpc_enabled(enabled);
+    if enabled {
+        set_menu_presence("Pronto para jogar");
+    }
+}
+
+#[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     open_external_url(&url)
 }
@@ -172,6 +183,7 @@ pub fn run() {
             refresh_microsoft_session,
             check_updates,
             apply_update,
+            set_discord_rpc,
             open_url
         ])
         .run(tauri::generate_context!())

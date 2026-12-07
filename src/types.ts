@@ -71,6 +71,7 @@ export interface StartupCache {
   closeOnLaunch: boolean;
   prewarmManifestCache: boolean;
   reduceAnimations: boolean;
+  discordRpcEnabled: boolean;
   profiles: LauncherProfile[];
   hud: ClientHudConfig;
   skins: SkinEntry[];

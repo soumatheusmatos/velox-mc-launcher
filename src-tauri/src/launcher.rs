@@ -8,6 +8,7 @@ use crate::accounts::{
 };
 use crate::auth::ensure_valid_microsoft_session;
 use crate::cache::{app_data_dir, LauncherProfile};
+use crate::discord_rpc::set_playing_presence;
 use crate::java::{detect_java_installations, recommended_jvm_args};
 use crate::mc_runtime::{launch_minecraft_instance, SpawnGameRequest};
 use crate::modrinth::{ensure_mod_installed, ensure_shader_installed};
@@ -212,6 +213,7 @@ pub async fn prepare_and_launch_game(
     .await?;
 
     let elapsed_ms = start.elapsed().as_millis();
+    set_playing_presence(&profile.mc_version, &profile.name);
     emit_stage(app, &format!("Minecraft iniciado (PID {})!", spawned.pid));
 
     Ok(LaunchPreparationReport {

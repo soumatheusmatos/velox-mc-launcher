@@ -69,9 +69,15 @@ pub struct StartupCache {
     pub prewarm_manifest_cache: bool,
     #[serde(default)]
     pub reduce_animations: bool,
+    #[serde(default = "default_true")]
+    pub discord_rpc_enabled: bool,
     pub profiles: Vec<LauncherProfile>,
     pub hud: ClientHudConfig,
     pub skins: Vec<SkinEntry>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 pub fn app_data_dir() -> PathBuf {
@@ -108,6 +114,7 @@ pub fn default_startup_cache(detected_java: Option<String>) -> StartupCache {
         close_on_launch: false,
         prewarm_manifest_cache: true,
         reduce_animations: false,
+        discord_rpc_enabled: true,
         profiles: vec![
             LauncherProfile {
                 id: "velox-1.21.4".into(),
