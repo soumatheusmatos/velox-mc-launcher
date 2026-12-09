@@ -61,14 +61,14 @@ export function AccountsView({
     return (
       <div
         key={acc.id}
-        className={`flex items-center justify-between gap-3 border-2 p-3 transition ${
+        className={`flex items-center justify-between gap-3 border p-3 transition ${
           isActive
-            ? "border-[#8a3dff] bg-[#241c38]"
-            : "border-[#0e0e13] bg-[#1c1c23] hover:bg-[#23232c]"
+            ? "border-[#8b5cf6] bg-[#8b5cf6]/10"
+            : "border-white/[0.07] bg-[#1c1c23] hover:bg-[#23232c]"
         }`}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-[#0e0e13] bg-[#2a2a34]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-white/[0.07] bg-white/[0.04]">
             {isMs ? (
               <MicrosoftMark />
             ) : (
@@ -82,13 +82,13 @@ export function AccountsView({
                 {acc.username}
               </span>
               {isMs && acc.licenseVerified && (
-                <span className="inline-flex items-center gap-1 border border-[#226624] bg-[#163618] px-1.5 py-0.5 text-[10px] font-bold text-[#65e667]">
+                <span className="inline-flex items-center gap-1 border border-[#10b981]/30 bg-[#163618] px-1.5 py-0.5 text-[10px] font-bold text-[#65e667]">
                   <PixelShieldIcon className="h-3 w-3" />
                   Licença verificada
                 </span>
               )}
               {!isMs && (
-                <span className="border border-[#383846] bg-[#26262f] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300">
+                <span className="border border-white/[0.07] bg-[#26262f] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300">
                   Perfil Offline
                 </span>
               )}
@@ -190,7 +190,7 @@ export function AccountsView({
                   token e importação de skin.
                 </p>
               </div>
-              <span className="border-2 border-[#0e0e13] bg-[#1a1a20] px-2.5 py-0.5 text-[11px] font-bold text-zinc-300">
+              <span className="border border-white/[0.07] bg-black/25 px-2.5 py-0.5 text-[11px] font-bold text-zinc-300">
                 {msAccounts.length}
               </span>
             </div>
@@ -216,7 +216,7 @@ export function AccountsView({
                   offline (sem fabricar tokens oficiais).
                 </p>
               </div>
-              <span className="border-2 border-[#0e0e13] bg-[#1a1a20] px-2.5 py-0.5 text-[11px] font-bold text-zinc-300">
+              <span className="border border-white/[0.07] bg-black/25 px-2.5 py-0.5 text-[11px] font-bold text-zinc-300">
                 {offlineAccounts.length}
               </span>
             </div>
@@ -241,7 +241,7 @@ export function AccountsView({
             <h3 className="mc-font mt-1 truncate text-base font-black text-white">
               {activeAccount ? activeAccount.username : "Modo Visitante"}
             </h3>
-            <p className="text-[11px] text-[#b482ff]">
+            <p className="text-[11px] text-[#c084fc]">
               {activeAccount?.kind === "microsoft"
                 ? "Conta Oficial Microsoft"
                 : activeAccount?.kind === "offline"

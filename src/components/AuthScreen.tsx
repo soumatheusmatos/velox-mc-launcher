@@ -306,7 +306,7 @@ export function AuthScreen({
           {PORTAL_PARTICLES.map((p, idx) => (
             <span
               key={idx}
-              className="vx-particle-portal absolute bg-[#b482ff] shadow-[0_0_8px_#8a3dff]"
+              className="vx-particle-portal absolute bg-[#c084fc] shadow-[0_0_8px_#8b5cf6]"
               style={
                 {
                   left: p.left,
@@ -323,7 +323,7 @@ export function AuthScreen({
           {AMETHYST_SPARKLES.map((s, idx) => (
             <span
               key={`a-${idx}`}
-              className="vx-particle-amethyst absolute h-2 w-2 bg-[#e2c7ff] shadow-[0_0_10px_#a96cff]"
+              className="vx-particle-amethyst absolute h-2 w-2 rounded-full bg-[#ddd6fe] shadow-[0_0_10px_#c084fc]"
               style={
                 {
                   left: s.left,
@@ -347,27 +347,18 @@ export function AuthScreen({
         <VeloxWordmark size="lg" />
 
         {/* Unified Two-Pane Obsidian Frame (balanced at 1240x780, zero overflow) */}
-        <div className="mc-auth-frame relative w-full border-[#0b0912] shadow-[0_24px_56px_rgba(0,0,0,0.78),0_0_0_1px_rgba(169,108,255,0.22)]">
-          {/* Top Amethyst Pixel Accent Bar */}
-          <div className="h-[3px] w-full bg-[linear-gradient(90deg,#571cb8_0%,#a96cff_50%,#571cb8_100%)]" />
-
-          {/* Corner Amethyst Pixel Accents */}
-          <span className="pointer-events-none absolute -left-1 -top-1 h-2.5 w-2.5 bg-[#b482ff]" />
-          <span className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 bg-[#b482ff]" />
-          <span className="pointer-events-none absolute -bottom-1 -left-1 h-2.5 w-2.5 bg-[#8a3dff]" />
-          <span className="pointer-events-none absolute -bottom-1 -right-1 h-2.5 w-2.5 bg-[#8a3dff]" />
-
+        <div className="mc-auth-frame relative w-full border-white/[0.07] shadow-[0_24px_56px_rgba(0,0,0,0.78),0_0_0_1px_rgba(169,108,255,0.22)]">
           <div className="grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)]">
             {/* Left Obsidian Character Pedestal */}
-            <div className="hidden md:flex flex-col items-center justify-between border-r-2 border-[#0e0c16] bg-[linear-gradient(180deg,rgba(20,17,31,0.96)_0%,rgba(14,12,22,0.98)_100%)] p-5">
-              <div className="flex w-full items-center justify-between border-b border-[#2a2540] pb-2.5">
+            <div className="hidden md:flex flex-col items-center justify-between border-r-2 border-white/[0.07] bg-[linear-gradient(180deg,rgba(20,17,31,0.96)_0%,rgba(14,12,22,0.98)_100%)] p-5">
+              <div className="flex w-full items-center justify-between border-b border-white/[0.07] pb-2.5">
                 <div className="flex items-center gap-1.5">
                   <PixelVeloxCrest className="h-4 w-4" />
                   <span className="mc-font text-[11px] font-black uppercase tracking-wider text-zinc-200">
                     Seu Personagem
                   </span>
                 </div>
-                <span className="border border-[#372f54] bg-[#211b34] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#c49bff]">
+                <span className="border border-white/[0.07] bg-[#211b34] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#c4b5fd]">
                   {activeSkin.variant === "slim" ? "Slim" : "Classic"}
                 </span>
               </div>
@@ -382,7 +373,7 @@ export function AuthScreen({
               </div>
 
               <div className="w-full space-y-1.5 text-center">
-                <div className="border-2 border-[#0e0e13] bg-[#1a1826] px-3 py-1.5">
+                <div className="border border-white/[0.07] bg-[#1a1826] px-3 py-1.5">
                   <p className="truncate text-xs font-bold text-white">
                     {activeSkin.name}
                   </p>
@@ -397,7 +388,7 @@ export function AuthScreen({
             <div className="flex min-w-0 flex-col justify-between p-6">
               {subView === "choice" && (
                 <div className="space-y-4">
-                  <div className="border-l-4 border-[#8a3dff] pl-3">
+                  <div className="border-l-2 border-[#8b5cf6] pl-3">
                     <h1 className="mc-font text-xl font-black uppercase text-white">
                       Entrar na sua conta
                     </h1>
@@ -413,7 +404,7 @@ export function AuthScreen({
                       onClick={() => void beginMicrosoftAuth()}
                       className="mc-btn-purple flex w-full items-center gap-3.5 px-4 py-3.5 text-left cursor-pointer"
                     >
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-[#160a2b] bg-[#2a154d]">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-white/[0.07] bg-[#8b5cf6]/15">
                         <MicrosoftMark />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -421,7 +412,7 @@ export function AuthScreen({
                           <span className="mc-font text-base font-black text-white">
                             Entrar com Microsoft
                           </span>
-                          <span className="border border-[#d8b8ff]/40 bg-[#4c1d95] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-purple-100">
+                          <span className="border border-[#d8b8ff]/40 bg-[#8b5cf6]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-purple-100">
                             Oficial
                           </span>
                         </div>
@@ -440,7 +431,7 @@ export function AuthScreen({
                       }}
                       className="mc-stone-btn flex w-full items-center gap-3.5 px-4 py-3 text-left cursor-pointer"
                     >
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-[#0e0e13] bg-[#1c1c23]">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-white/[0.07] bg-[#1c1c23]">
                         <PixelGrassIcon className="h-6 w-6" />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -456,12 +447,12 @@ export function AuthScreen({
 
                   {/* Saved Accounts Quick Switcher (if any exist) */}
                   {accountsStore.accounts.length > 0 && (
-                    <div className="border-t-2 border-[#2a273a] pt-3 space-y-2">
+                    <div className="border-t-2 border-white/[0.07] pt-3 space-y-2">
                       <div className="flex items-center justify-between">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                           Contas salvas
                         </p>
-                        <span className="font-mono text-[10px] text-[#b482ff]">
+                        <span className="font-mono text-[10px] text-[#c084fc]">
                           {accountsStore.accounts.length}
                         </span>
                       </div>
@@ -486,7 +477,7 @@ export function AuthScreen({
                                 {acc.username}
                               </span>
                             </div>
-                            <span className="border border-[#38334e] bg-[#1b1829] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#c49bff]">
+                            <span className="border border-white/[0.07] bg-[#1b1829] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#c4b5fd]">
                               {acc.kind === "microsoft" ? "Microsoft" : "Offline"}
                             </span>
                           </button>
@@ -496,7 +487,7 @@ export function AuthScreen({
                   )}
 
                   {/* Pixel Trust Strip */}
-                  <div className="flex items-center justify-between border-t-2 border-[#2a273a] pt-3 text-[11px] font-semibold text-zinc-300">
+                  <div className="flex items-center justify-between border-t-2 border-white/[0.07] pt-3 text-[11px] font-semibold text-zinc-300">
                     <span className="flex items-center gap-1.5">
                       <PixelShieldIcon className="h-4 w-4" />
                       Cofre Seguro
@@ -516,7 +507,7 @@ export function AuthScreen({
               {/* Microsoft Auth Active View with Specific Visual States */}
               {subView === "microsoft" && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between border-b-2 border-[#2a273a] pb-3">
+                  <div className="flex items-center justify-between border-b-2 border-white/[0.07] pb-3">
                     <div className="flex items-center gap-2.5">
                       <MicrosoftMark />
                       <h2 className="mc-font text-base font-black text-white">
@@ -543,7 +534,7 @@ export function AuthScreen({
                     authState === "success") && (
                     <div className="mc-panel-dark flex flex-col items-center gap-3 py-7 px-4 text-center">
                       {authState === "success" ? (
-                        <div className="flex h-10 w-10 items-center justify-center border-2 border-[#0b190b] bg-[#38b33a] text-white">
+                        <div className="flex h-10 w-10 items-center justify-center border border-white/[0.07] bg-[#10b981] text-white">
                           <Check className="h-6 w-6" />
                         </div>
                       ) : (
@@ -563,7 +554,7 @@ export function AuthScreen({
                   {/* Awaiting Device Code Confirmation */}
                   {authState === "awaiting_code" && flow && (
                     <div className="mc-panel-dark space-y-3 p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-[#c49bff]">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#c4b5fd]">
                         <PixelLoaderRing className="h-4 w-4 shrink-0" />
                         <span>{feedbackTitle}</span>
                       </div>
@@ -574,7 +565,7 @@ export function AuthScreen({
                         </strong>
                         :
                       </p>
-                      <div className="flex items-center justify-between border-2 border-[#0e0e13] bg-[#12111a] px-3.5 py-2.5">
+                      <div className="flex items-center justify-between border border-white/[0.07] bg-black/25 px-3.5 py-2.5">
                         <span className="font-mono text-xl font-black tracking-[0.2em] text-white">
                           {flow.userCode}
                         </span>
@@ -604,7 +595,7 @@ export function AuthScreen({
 
                   {/* Error Feedback States */}
                   {isErrorState && (
-                    <div className="space-y-3 border-2 border-[#5c1e24] bg-[#261217] p-4">
+                    <div className="space-y-3 border border-red-500/30 bg-red-500/10 p-4">
                       <p className="mc-font text-sm font-black text-red-200">
                         {feedbackTitle}
                       </p>
@@ -649,7 +640,7 @@ export function AuthScreen({
                         value={clientIdInput}
                         onChange={(e) => setClientIdInput(e.target.value)}
                         placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                        className="mt-2 w-full border-2 border-[#0e0e13] bg-[#121218] px-3 py-2 text-xs font-mono text-zinc-100 outline-none focus:border-[#8a3dff]"
+                        className="mt-2 w-full border border-white/[0.07] bg-black/25 px-3 py-2 text-xs font-mono text-zinc-100 outline-none focus:border-[#8b5cf6]"
                       />
                     )}
                   </div>
@@ -659,7 +650,7 @@ export function AuthScreen({
               {/* Offline Profile Creation View */}
               {subView === "offline" && (
                 <form onSubmit={handleCreateOffline} className="space-y-3.5">
-                  <div className="flex items-center justify-between border-b-2 border-[#2a273a] pb-3">
+                  <div className="flex items-center justify-between border-b-2 border-white/[0.07] pb-3">
                     <div className="flex items-center gap-2.5">
                       <PixelGrassIcon className="h-5 w-5" />
                       <h2 className="mc-font text-base font-black text-white">
@@ -685,7 +676,7 @@ export function AuthScreen({
                       placeholder="Ex.: Matheus_"
                       maxLength={16}
                       autoFocus
-                      className="mt-1.5 w-full border-2 border-[#0e0e13] bg-[#121218] px-3 py-2.5 text-sm font-semibold text-white placeholder:text-zinc-600 outline-none focus:border-[#8a3dff]"
+                      className="mt-1.5 w-full border border-white/[0.07] bg-black/25 px-3 py-2.5 text-sm font-semibold text-white placeholder:text-zinc-600 outline-none focus:border-[#8b5cf6]"
                     />
                     <div className="mt-1.5 flex items-center justify-between text-[11px]">
                       {offlineClean.length === 0 ? (
@@ -708,7 +699,7 @@ export function AuthScreen({
                   </div>
 
                   {/* Optional local skin upload right during offline profile creation */}
-                  <div className="flex items-center justify-between border-2 border-[#0e0e13] bg-[#16161f] px-3 py-2">
+                  <div className="flex items-center justify-between border border-white/[0.07] bg-[#16161f] px-3 py-2">
                     <div className="flex items-center gap-2 text-xs text-zinc-300 min-w-0">
                       <PixelSkinHeadIcon className="h-4 w-4 shrink-0" />
                       <span className="truncate">
@@ -742,7 +733,7 @@ export function AuthScreen({
                   </p>
 
                   {offlineError && (
-                    <div className="border-2 border-[#5c1e24] bg-[#261217] px-3 py-2 text-xs text-red-200 break-words">
+                    <div className="border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200 break-words">
                       {offlineError}
                     </div>
                   )}

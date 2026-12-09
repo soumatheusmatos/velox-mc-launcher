@@ -142,13 +142,13 @@ export function AuthModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
       <div className="mc-auth-frame relative w-full max-w-md p-5">
         {/* Corner Amethyst Pixel Accents */}
-        <span className="pointer-events-none absolute -left-1 -top-1 h-2.5 w-2.5 bg-[#a96cff]" />
-        <span className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 bg-[#a96cff]" />
-        <span className="pointer-events-none absolute -bottom-1 -left-1 h-2.5 w-2.5 bg-[#8a3dff]" />
-        <span className="pointer-events-none absolute -bottom-1 -right-1 h-2.5 w-2.5 bg-[#8a3dff]" />
+        <span className="pointer-events-none absolute -left-1 -top-1 h-2.5 w-2.5 bg-[#c084fc]" />
+        <span className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 bg-[#c084fc]" />
+        <span className="pointer-events-none absolute -bottom-1 -left-1 h-2.5 w-2.5 bg-[#8b5cf6]" />
+        <span className="pointer-events-none absolute -bottom-1 -right-1 h-2.5 w-2.5 bg-[#8b5cf6]" />
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b-2 border-[#2a273a] pb-3">
+        <div className="flex items-center justify-between border-b-2 border-white/[0.07] pb-3">
           <div>
             <h3 className="mc-font text-base font-black text-white">
               Adicionar Conta
@@ -171,7 +171,7 @@ export function AuthModal({
         </div>
 
         {/* Independent Mode Switcher */}
-        <div className="mt-4 grid grid-cols-2 gap-2 border-2 border-[#0e0e13] bg-[#12111a] p-1.5">
+        <div className="mt-4 grid grid-cols-2 gap-2 border border-white/[0.07] bg-black/25 p-1.5">
           <button
             type="button"
             onClick={() => {
@@ -238,7 +238,7 @@ export function AuthModal({
                 <p className="text-xs text-zinc-300">
                   Copie o código e confirme na página oficial da Microsoft:
                 </p>
-                <div className="flex items-center justify-between border-2 border-[#0e0e13] bg-[#12111a] px-3.5 py-2.5">
+                <div className="flex items-center justify-between border border-white/[0.07] bg-black/25 px-3.5 py-2.5">
                   <span className="font-mono text-lg font-black tracking-[0.2em] text-white">
                     {flow.userCode}
                   </span>
@@ -264,7 +264,7 @@ export function AuthModal({
                   Abrir {flow.verificationUri.replace("https://", "")}
                 </button>
                 {statusText && (
-                  <p className="flex items-center justify-center gap-2 text-[11px] text-[#c49bff]">
+                  <p className="flex items-center justify-center gap-2 text-[11px] text-[#c4b5fd]">
                     <PixelLoaderRing className="h-3.5 w-3.5 shrink-0" />
                     {statusText}
                   </p>
@@ -288,7 +288,7 @@ export function AuthModal({
                   value={clientIdInput}
                   onChange={(e) => setClientIdInput(e.target.value)}
                   placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  className="mt-2 w-full border-2 border-[#0e0e13] bg-[#121218] px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#8a3dff]"
+                  className="mt-2 w-full border border-white/[0.07] bg-black/25 px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-[#8b5cf6]"
                 />
               )}
             </div>
@@ -320,7 +320,7 @@ export function AuthModal({
                 placeholder="Ex.: MatheusDev"
                 maxLength={16}
                 autoFocus
-                className="mt-1.5 w-full border-2 border-[#0e0e13] bg-[#121218] px-3 py-2.5 text-xs font-semibold text-white placeholder:text-zinc-600 outline-none focus:border-[#8a3dff]"
+                className="mt-1.5 w-full border border-white/[0.07] bg-black/25 px-3 py-2.5 text-xs font-semibold text-white placeholder:text-zinc-600 outline-none focus:border-[#8b5cf6]"
               />
               <p className="mt-1 text-[10px] text-zinc-500">
                 3 a 16 caracteres · apenas letras, números e underline (_).
@@ -339,7 +339,7 @@ export function AuthModal({
         )}
 
         {error && (
-          <div className="mt-3 border-2 border-[#5c1e24] bg-[#261217] px-3 py-2 text-xs text-red-200 break-words">
+          <div className="mt-3 border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200 break-words">
             {error}
           </div>
         )}

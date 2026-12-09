@@ -1,7 +1,22 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Boxes,
   Check,
   ChevronDown,
+  Cpu,
+  Gamepad2,
+  Home,
+  LogOut,
+  MonitorSmartphone,
+  Package,
+  Play,
+  Plus,
+  Settings,
+  Sun,
+  User,
+  Users,
+  Wrench,
+  Zap,
   Copy,
   Download,
   ExternalLink,
@@ -56,13 +71,10 @@ import { AuthScreen } from "./components/AuthScreen";
 import { AccountsView } from "./components/AccountsView";
 import { SkinPreview } from "./components/SkinPreview";
 import { HudPreview } from "./components/HudPreview";
+import { PixelScene } from "./components/PixelScene";
+import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import {
-  PixelCraftingIcon,
   PixelCreeperBadge,
-  PixelGearIcon,
-  PixelGrassIcon,
-  PixelHudIcon,
-  PixelPortalIcon,
   PixelSkinHeadIcon,
   PixelStoneIcon,
   PixelVeloxCrest,
@@ -104,7 +116,7 @@ const CATEGORIES: ModCategory[] = [
 ];
 
 const HUD_COLOR_SWATCHES = [
-  "#8a3dff",
+  "#8b5cf6",
   "#38b33a",
   "#38bdf8",
   "#fbbf24",
@@ -114,34 +126,28 @@ const HUD_COLOR_SWATCHES = [
 
 const NEWS_CARDS = [
   {
-    id: "auth",
-    tag: "v0.7.0",
-    tagBg: "bg-[#8a3dff] text-white",
-    date: "Novo",
-    title: "Auto-Update Silencioso + Minecraft Bedrock Edition",
+    id: "visual",
+    tag: "v0.8",
+    title: "Visual novo, mais limpo e rápido",
     summary:
-      "Atualização em segundo plano sem janela de desinstalação, alternador Java/Bedrock na barra lateral e controle de janela ao jogar.",
-    accent: "#8a3dff",
+      "Interface redesenhada, busca rápida com Ctrl+K e atalhos de teclado em tudo: 1–6 trocam de aba, Enter joga.",
+    accent: "#c084fc",
   },
   {
-    id: "engine",
-    tag: "SHADERS",
-    tagBg: "bg-[#38b33a] text-white",
-    date: "Iris",
-    title: "Download Instantâneo de Shaders do Modrinth",
+    id: "shaders",
+    tag: "Shaders",
+    title: "Shaders em 1 clique",
     summary:
-      "Explore, baixe, ative ou remova shaders Iris direto da instância sem precisar abrir o jogo primeiro.",
-    accent: "#38b33a",
+      "Baixe, ative ou remova shaders Iris do Modrinth direto na instância, sem abrir o jogo.",
+    accent: "#34d399",
   },
   {
     id: "client",
-    tag: "CLIENT",
-    tagBg: "bg-[#4f46e5] text-white",
-    date: "HUD",
-    title: "Console ao Vivo, Skins Oficiais & HUD Editável",
+    tag: "Client",
+    title: "Console, skins e HUD editável",
     summary:
-      "Logs em tempo real do Minecraft, envio oficial de skins para a Mojang e editor livre de HUD com restauração rápida.",
-    accent: "#a96cff",
+      "Logs ao vivo do Minecraft, envio oficial de skins para a Mojang e editor livre de HUD.",
+    accent: "#60a5fa",
   },
 ];
 
@@ -159,7 +165,7 @@ export default function App() {
 
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
   const [coldStartMs, setColdStartMs] = useState<number>(1);
-  const [appVersion, setAppVersion] = useState<string>("0.7.1");
+  const [appVersion, setAppVersion] = useState<string>("0.8.0");
   const [launching, setLaunching] = useState(false);
   const [launchStage, setLaunchStage] = useState<string | null>(null);
   const [launchReport, setLaunchReport] =
@@ -174,6 +180,7 @@ export default function App() {
   const [uploadingSkin, setUploadingSkin] = useState(false);
   const [versionMenuOpen, setVersionMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"microsoft" | "offline">(
     "microsoft"
@@ -245,7 +252,7 @@ export default function App() {
       setAccountsStore(payload.accounts);
       setJavaList(payload.javaInstallations);
       setColdStartMs(payload.coldStartMs);
-      setAppVersion(payload.appVersion || "0.7.1");
+      setAppVersion(payload.appVersion || "0.8.0");
       if (payload.accounts.accounts.length === 0 && !guestBypassedRef.current) {
         setShowAuthScreen(true);
       }
@@ -489,7 +496,7 @@ export default function App() {
         variant: account.skinVariant ?? "classic",
         textureDataUrl: account.skinUrl,
         headColor: "#1b1c29",
-        accentColor: "#8a3dff",
+        accentColor: "#8b5cf6",
         active: true,
       };
       const others = prev.skins
@@ -1005,7 +1012,7 @@ export default function App() {
         variant: "slim",
         textureDataUrl: dataUrl,
         headColor: "#1b1c29",
-        accentColor: "#8a3dff",
+        accentColor: "#8b5cf6",
         active: true,
       };
       updateState((prev) => ({
@@ -1028,6 +1035,64 @@ export default function App() {
       },
     }));
   };
+
+  // Keyboard shortcuts: Ctrl+K palette, Ctrl+` console, 1-6 tabs, "," settings, Enter = play
+  const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (e: KeyboardEvent) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      setPaletteOpen((v) => !v);
+      return;
+    }
+    if (mod && (e.key === "`" || e.key === "'")) {
+      e.preventDefault();
+      setConsoleOpen((v) => !v);
+      return;
+    }
+    if (showAuthScreen || paletteOpen || authModalOpen || mod || e.altKey) return;
+    const el = document.activeElement as HTMLElement | null;
+    const typing =
+      !!el &&
+      (el.tagName === "INPUT" ||
+        el.tagName === "SELECT" ||
+        el.tagName === "TEXTAREA" ||
+        el.isContentEditable);
+    if (typing) return;
+    const tabKeys: Record<string, TabId> = {
+      "1": "home",
+      "2": "versions",
+      "3": "mods",
+      "4": "skins",
+      "5": "hud",
+      "6": "accounts",
+      ",": "settings",
+    };
+    const target = tabKeys[e.key];
+    if (target) {
+      if (target !== "home" && target !== "accounts" && target !== "settings") {
+        setEdition("java");
+      }
+      setTab(target);
+      return;
+    }
+    if (e.key === "Enter" && tab === "home" && !(el && el.tagName === "BUTTON")) {
+      e.preventDefault();
+      if (edition === "bedrock") void handleLaunchBedrock();
+      else void handleLaunch();
+      return;
+    }
+    if (e.key === "Escape") {
+      setConsoleOpen(false);
+      setVersionMenuOpen(false);
+      setAccountMenuOpen(false);
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const rootClass = state.reduceAnimations ? "vx-no-anim" : "";
 
@@ -1062,285 +1127,361 @@ export default function App() {
     id: TabId;
     label: string;
     icon: ReactNode;
+    key: string;
   }> = [
-    { id: "home", label: "Início", icon: <PixelGrassIcon className="h-5 w-5" /> },
-    { id: "versions", label: "Versões", icon: <PixelStoneIcon className="h-5 w-5" /> },
-    { id: "mods", label: "Mods & Shaders", icon: <PixelCraftingIcon className="h-5 w-5" /> },
-    { id: "skins", label: "Skins", icon: <PixelSkinHeadIcon className="h-5 w-5" /> },
-    { id: "accounts", label: "Contas", icon: <PixelPortalIcon className="h-5 w-5" /> },
-    { id: "hud", label: "Client & HUD", icon: <PixelHudIcon className="h-5 w-5" /> },
-    { id: "settings", label: "Configurações", icon: <PixelGearIcon className="h-5 w-5" /> },
+    { id: "home", label: "Início", icon: <Home className="h-5 w-5" />, key: "1" },
+    { id: "versions", label: "Perfis & Versões", icon: <Boxes className="h-5 w-5" />, key: "2" },
+    { id: "mods", label: "Mods & Shaders", icon: <Wrench className="h-5 w-5" />, key: "3" },
+    { id: "skins", label: "Skins", icon: <User className="h-5 w-5" />, key: "4" },
+    { id: "hud", label: "Client & HUD", icon: <MonitorSmartphone className="h-5 w-5" />, key: "5" },
+    { id: "accounts", label: "Contas", icon: <Users className="h-5 w-5" />, key: "6" },
   ];
+
+  const goTab = (id: TabId) => {
+    if (id !== "home" && id !== "accounts" && id !== "settings") {
+      setEdition("java");
+    }
+    setTab(id);
+    setVersionMenuOpen(false);
+    setAccountMenuOpen(false);
+  };
+
+  const profileTitle = (() => {
+    const name = activeProfile.name.trim();
+    const ver = activeProfile.mcVersion;
+    if (name.endsWith(ver) && name.length > ver.length) {
+      return { base: name.slice(0, -ver.length).trim(), accent: ver };
+    }
+    return { base: name, accent: "" };
+  })();
+
+  const activeJava = javaList.find((j) => j.path === state.javaPath) ?? javaList[0];
+  const shaderLabel = activeProfile.activeShader
+    ? SHADER_PRESETS.find((s) => s.id === activeProfile.activeShader)?.label ??
+      activeProfile.activeShader.replace(/\.zip$/i, "")
+    : "Desligado";
+
+  const paletteCommands: PaletteCommand[] = [
+    {
+      id: "launch",
+      section: "Ações",
+      label: edition === "bedrock" ? "Jogar Bedrock agora" : `Jogar ${activeProfile.name}`,
+      icon: <Play />,
+      hint: "Enter",
+      run: () => {
+        setTab("home");
+        if (edition === "bedrock") void handleLaunchBedrock();
+        else void handleLaunch();
+      },
+    },
+    { id: "console", section: "Ações", label: consoleOpen ? "Fechar console do jogo" : "Abrir console do jogo", icon: <Terminal />, hint: "Ctrl `", run: () => setConsoleOpen((v) => !v) },
+    { id: "edition", section: "Ações", label: edition === "java" ? "Mudar para Bedrock Edition" : "Mudar para Java Edition", icon: <RefreshCw />, run: () => { setEdition(edition === "java" ? "bedrock" : "java"); setTab("home"); } },
+    { id: "folder", section: "Ações", label: "Abrir pasta da instância", icon: <FolderOpen />, run: () => void handleOpenInstanceFolder() },
+    { id: "updates", section: "Ações", label: "Procurar atualização do launcher", icon: <Download />, run: () => void handleCheckUpdatesNow() },
+    ...state.profiles.map<PaletteCommand>((p) => ({
+      id: `profile-${p.id}`,
+      section: "Perfis",
+      label: `Usar perfil ${p.name} (${p.mcVersion})`,
+      icon: <Boxes />,
+      run: () => {
+        updateState((prev) => ({ ...prev, activeProfileId: p.id }));
+        notify(`Perfil ativo: ${p.name}`, "info");
+      },
+    })),
+    ...accountsStore.accounts.map<PaletteCommand>((a) => ({
+      id: `account-${a.id}`,
+      section: "Contas",
+      label: `Usar conta ${a.username}`,
+      icon: <Users />,
+      run: () => void handleSelectAccount(a.id),
+    })),
+    ...navItems.map<PaletteCommand>((n) => ({
+      id: `nav-${n.id}`,
+      section: "Ir para",
+      label: n.label,
+      icon: n.icon,
+      hint: n.key,
+      run: () => goTab(n.id),
+    })),
+    { id: "nav-settings", section: "Ir para", label: "Configurações", icon: <Settings />, hint: ",", run: () => goTab("settings") },
+    ...SHADER_PRESETS.filter((s) => s.id !== "none").map<PaletteCommand>((s) => ({
+      id: `shader-${s.id}`,
+      section: "Shaders",
+      label: `Baixar e ativar ${s.label}`,
+      icon: <Sparkles />,
+      run: () => void handleShaderChange(s.id),
+    })),
+    { id: "shader-off", section: "Shaders", label: "Desligar shaders (FPS máximo)", icon: <Zap />, run: () => void handleSelectShaderFile(null) },
+    ...CORE_ENGINE_MODS.map<PaletteCommand>((m) => ({
+      id: `mod-${m.slug}`,
+      section: "Mods",
+      label: `${activeProfile.enabledMods.includes(m.slug) ? "Desativar" : "Ativar"} ${m.name}`,
+      icon: <Wrench />,
+      run: () => toggleMod(m.slug),
+    })),
+  ];
+
+  const accountDot =
+    activeAccount?.kind === "microsoft"
+      ? "bg-[#10b981]"
+      : activeAccount?.kind === "offline"
+      ? "bg-[#c084fc]"
+      : "bg-zinc-500";
 
   return (
     <div
-      className={`${rootClass} flex h-screen w-screen overflow-hidden bg-[#1a1a20] text-[#e0e0e0]`}
+      className={`${rootClass} vx-app flex h-screen w-screen flex-col overflow-hidden bg-[#0b0b10] text-[#ececf3]`}
+      onClick={() => {
+        if (versionMenuOpen) setVersionMenuOpen(false);
+        if (accountMenuOpen) setAccountMenuOpen(false);
+      }}
     >
-      {/* Left Minecraft Stone Sidebar */}
-      <aside className="mc-obsidian-bg flex w-56 shrink-0 flex-col justify-between border-r-2 border-[#0c0c11] p-3">
-        <div className="space-y-3">
-          {/* Velox MC Top Brand */}
-          <div className="flex items-center gap-2.5 border-b-2 border-[#262433] px-1 pb-3">
-            <PixelVeloxCrest className="h-8 w-8 shrink-0" />
-            <div>
-              <p className="mc-font text-base font-black leading-none text-white">
-                VELOX MC
-              </p>
-              <p className="mt-0.5 text-[10px] font-bold tracking-[0.2em] text-[#b482ff]">
-                LAUNCHER
-              </p>
-            </div>
-          </div>
+      {/* Top bar */}
+      <header className="relative z-30 flex h-12 shrink-0 items-center gap-4 border-b border-white/[0.07] bg-[#0b0b10]/90 pl-4 pr-3 backdrop-blur-xl">
+        <button
+          type="button"
+          onClick={() => goTab("home")}
+          className="flex w-[180px] items-center gap-2.5"
+        >
+          <PixelVeloxCrest className="h-7 w-7 shrink-0 shadow-[0_0_18px_rgba(139,92,246,0.45)]" />
+          <span className="text-[15px] font-bold tracking-[-0.02em] text-white">
+            velox
+          </span>
+          <span className="text-[11px] font-medium text-zinc-600">
+            v{appVersion}
+          </span>
+        </button>
 
-          {/* Account Block at Top of Sidebar (inspired by Image 2 mockup) */}
+        <button
+          type="button"
+          onClick={() => setPaletteOpen(true)}
+          className="mx-auto flex h-[30px] w-full max-w-[440px] items-center gap-2.5 rounded-[9px] border border-white/[0.07] bg-white/[0.035] px-2.5 text-zinc-500 transition hover:border-white/[0.12] hover:text-zinc-200"
+        >
+          <Search className="h-4 w-4" />
+          <span className="flex-1 text-left text-[13px]">
+            Buscar perfis, mods, ações…
+          </span>
+          <span className="vx-kbd">Ctrl K</span>
+        </button>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
+            <button
+              type="button"
+              onClick={() => void handleApplyUpdate()}
+              disabled={applyingUpdate}
+              className="flex h-7 items-center gap-2 rounded-full border border-[#8b5cf6]/30 bg-[#8b5cf6]/15 px-3 text-xs font-semibold text-[#ddd6fe] transition hover:bg-[#8b5cf6]/25 disabled:opacity-80"
+            >
+              <span className="vx-pulse h-1.5 w-1.5 rounded-full bg-[#c084fc] shadow-[0_0_10px_#c084fc]" />
+              {applyingUpdate
+                ? updateProgress
+                  ? updateProgress.percent >= 100
+                    ? "Reiniciando…"
+                    : `Baixando ${updateProgress.percent}%`
+                  : "Baixando…"
+                : `Atualizar v${updateInfo.latestVersion}`}
+            </button>
+          )}
+
           <div className="relative">
             <button
-              onClick={() => setAccountMenuOpen((v) => !v)}
-              className="mc-stone-btn flex w-full items-center justify-between px-2.5 py-2 text-left cursor-pointer"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setAccountMenuOpen((v) => !v);
+                setVersionMenuOpen(false);
+              }}
+              className="flex h-[30px] items-center gap-2 rounded-full pl-1 pr-2.5 transition hover:bg-white/[0.06]"
             >
-              <div className="flex min-w-0 items-center gap-2">
-                {activeAccount?.kind === "microsoft" ? (
-                  <MicrosoftMark />
-                ) : (
-                  <PixelSkinHeadIcon className="h-5 w-5 shrink-0" />
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-white">
-                    {activeAccount ? activeAccount.username : "Entrar / Conta"}
-                  </p>
-                  <p className="flex items-center gap-1 text-[10px] text-zinc-400">
-                    <span
-                      className={`h-1.5 w-1.5 ${
-                        activeAccount?.kind === "microsoft"
-                          ? "bg-[#38b33a]"
-                          : activeAccount?.kind === "offline"
-                          ? "bg-[#a96cff]"
-                          : "bg-zinc-500"
-                      }`}
-                    />
-                    {activeAccount?.kind === "microsoft"
-                      ? "Conta Microsoft"
-                      : activeAccount?.kind === "offline"
-                      ? "Perfil Offline"
-                      : "Sem conta ativa"}
-                  </p>
-                </div>
-              </div>
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              {activeAccount?.kind === "microsoft" && activeAccount.skinUrl ? (
+                <span
+                  className="h-6 w-6 rounded-[7px] bg-[length:800%] bg-[position:14.28%_14.28%]"
+                  style={{
+                    backgroundImage: `url(${activeAccount.skinUrl})`,
+                    imageRendering: "pixelated",
+                  }}
+                />
+              ) : (
+                <PixelSkinHeadIcon className="h-6 w-6 rounded-[7px]" />
+              )}
+              <span className="max-w-[140px] truncate text-[12.5px] font-semibold">
+                {activeAccount ? activeAccount.username : "Entrar"}
+              </span>
+              <span className={`h-1.5 w-1.5 rounded-full ${accountDot}`} />
+              <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
             </button>
 
             {accountMenuOpen && (
-              <div className="mc-panel absolute left-0 top-[56px] z-40 w-full p-1.5 space-y-1 shadow-2xl">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="vx-pop absolute right-0 top-[38px] w-64 rounded-2xl border border-white/[0.12] bg-[#15151e] p-1.5 shadow-[0_20px_60px_rgba(0,0,0,0.6)]"
+              >
                 {accountsStore.accounts.map((acc) => {
                   const isActive = acc.id === accountsStore.activeAccountId;
                   return (
                     <button
                       key={acc.id}
+                      type="button"
                       onClick={() => void handleSelectAccount(acc.id)}
-                      className={`flex w-full items-center justify-between px-2 py-1.5 text-left text-xs cursor-pointer ${
-                        isActive
-                          ? "bg-[#8a3dff] text-white font-bold"
-                          : "text-zinc-200 hover:bg-[#32323e]"
-                      }`}
+                      className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[13px] transition hover:bg-white/[0.06]"
                     >
-                      <span className="truncate">{acc.username}</span>
-                      <span className="text-[9px] uppercase opacity-80">
-                        {acc.kind === "microsoft" ? "MS" : "OFF"}
+                      {acc.kind === "microsoft" ? (
+                        <MicrosoftMark />
+                      ) : (
+                        <PixelSkinHeadIcon className="h-4 w-4 rounded" />
+                      )}
+                      <span className="flex-1 truncate font-medium">
+                        {acc.username}
                       </span>
+                      <span className="text-[10px] uppercase text-zinc-500">
+                        {acc.kind === "microsoft" ? "Microsoft" : "Offline"}
+                      </span>
+                      {isActive && <Check className="h-4 w-4 text-[#c084fc]" />}
                     </button>
                   );
                 })}
-                <div className="border-t border-[#363644] pt-1 space-y-1">
-                  <button
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      setShowAuthScreen(true);
-                    }}
-                    className="mc-btn-purple w-full py-1.5 text-[11px] font-bold text-white cursor-pointer"
-                  >
-                    Logout / Trocar Conta
-                  </button>
-                </div>
+                <div className="my-1 h-px bg-white/[0.07]" />
+                <button
+                  type="button"
+                  onClick={() => goTab("accounts")}
+                  className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[13px] text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+                >
+                  <Users className="h-4 w-4" />
+                  Gerenciar contas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setShowAuthScreen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[13px] text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+                >
+                  <LogOut className="h-4 w-4" />
+                  {activeAccount ? "Sair / trocar conta" : "Entrar com uma conta"}
+                </button>
               </div>
             )}
           </div>
+        </div>
+      </header>
 
-          {/* Minecraft Edition Switcher (Java | Bedrock) */}
-          <div className="space-y-1">
-            <p className="px-1 text-[9px] font-bold uppercase tracking-[0.18em] text-zinc-500">
-              Edição
-            </p>
-            <div className="grid grid-cols-2 gap-1.5 border-2 border-[#0e0e13] bg-[#101016] p-1">
+      <div className="flex min-h-0 flex-1">
+        {/* Icon rail */}
+        <aside className="z-20 flex w-[68px] shrink-0 flex-col items-center gap-1 border-r border-white/[0.07] bg-[#0b0b10] py-3">
+          {navItems.map((item) => {
+            const active =
+              tab === item.id &&
+              (edition === "java" ||
+                item.id === "home" ||
+                item.id === "accounts");
+            return (
               <button
+                key={item.id}
                 type="button"
+                data-active={active}
+                onClick={() => goTab(item.id)}
+                className="vx-rail-btn"
+              >
+                {item.id === "home" && edition === "bedrock" ? (
+                  <PixelStoneIcon className="h-5 w-5" />
+                ) : (
+                  item.icon
+                )}
+                <span className="vx-rail-tip">
+                  {item.id === "home" && edition === "bedrock" ? "Bedrock" : item.label}
+                  <span className="vx-kbd">{item.key}</span>
+                </span>
+              </button>
+            );
+          })}
+
+          <div className="my-1.5 h-px w-6 bg-white/[0.07]" />
+
+          <div className="flex flex-col gap-[3px] rounded-xl border border-white/[0.07] bg-white/[0.035] p-[3px]">
+            {(["java", "bedrock"] as const).map((ed) => (
+              <button
+                key={ed}
+                type="button"
+                title={ed === "java" ? "Java Edition" : "Bedrock Edition"}
                 onClick={() => {
-                  setEdition("java");
+                  setEdition(ed);
                   setTab("home");
                 }}
-                className={`flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-bold cursor-pointer ${
-                  edition === "java"
-                    ? "mc-btn-purple text-white"
-                    : "mc-stone-btn text-zinc-300"
+                className={`h-[26px] w-[38px] rounded-[9px] text-[9.5px] font-bold tracking-[0.06em] transition ${
+                  edition === ed
+                    ? "bg-[#8b5cf6] text-white shadow-[0_4px_14px_rgba(139,92,246,0.45)]"
+                    : "text-zinc-600 hover:text-zinc-300"
                 }`}
               >
-                <PixelGrassIcon className="h-3.5 w-3.5 shrink-0" />
-                Java
+                {ed === "java" ? "JAVA" : "BED"}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEdition("bedrock");
-                  setTab("home");
-                }}
-                className={`flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-bold cursor-pointer ${
-                  edition === "bedrock"
-                    ? "mc-btn-purple text-white"
-                    : "mc-stone-btn text-zinc-300"
-                }`}
-              >
-                <PixelStoneIcon className="h-3.5 w-3.5 shrink-0" />
-                Bedrock
-              </button>
-            </div>
+            ))}
           </div>
 
-          {/* Minecraft Beveled Navigation Buttons */}
-          <nav className="space-y-1.5 pt-1">
-            {navItems.map((item) => {
-              const active =
-                tab === item.id &&
-                (edition === "java" ||
-                  item.id === "home" ||
-                  item.id === "accounts" ||
-                  item.id === "settings");
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    if (
-                      item.id !== "home" &&
-                      item.id !== "accounts" &&
-                      item.id !== "settings"
-                    ) {
-                      setEdition("java");
-                    }
-                    setTab(item.id);
-                  }}
-                  className={`flex w-full items-center gap-3 px-3 py-2 text-[13px] font-bold cursor-pointer ${
-                    active
-                      ? "mc-btn-purple text-white"
-                      : "mc-stone-btn text-zinc-200"
-                  }`}
-                >
-                  {item.icon}
-                  <span className="truncate">
-                    {item.id === "home" && edition === "bedrock"
-                      ? "Bedrock"
-                      : item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+          <div className="flex-1" />
 
-        {/* Sidebar Footer */}
-        <div className="border-t-2 border-[#232130] pt-2.5">
-          <div className="flex items-center justify-between text-[10px] font-semibold text-zinc-500">
-            <span>Velox MC v{appVersion}</span>
-            <span className="font-mono text-[#a96cff]">{coldStartMs} ms</span>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Game Bar */}
-        <header className="flex h-12 shrink-0 items-center justify-between border-b-2 border-[#0c0c11] bg-[#212128] px-5">
-          <div className="flex min-w-0 items-center gap-3 text-xs">
-            {edition === "bedrock" ? (
-              <>
-                <span className="inline-flex items-center gap-1.5 border border-[#32323e] bg-[#1a1a20] px-2.5 py-1 font-semibold text-zinc-200">
-                  <PixelStoneIcon className="h-3.5 w-3.5" />
-                  Minecraft: Bedrock Edition
-                </span>
-                <span className="hidden sm:inline truncate text-zinc-400">
-                  {bedrockStatus?.installed
-                    ? `Windows · v${bedrockStatus.version ?? "Instalado"}`
-                    : "Microsoft Store (Windows 10/11)"}
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="inline-flex items-center gap-1.5 border border-[#32323e] bg-[#1a1a20] px-2.5 py-1 font-semibold text-zinc-200">
-                  <PixelGrassIcon className="h-3.5 w-3.5" />
-                  {activeProfile.name}
-                </span>
-                <span className="hidden sm:inline truncate text-zinc-400">
-                  {activeProfile.loader === "vanilla"
-                    ? "Vanilla"
-                    : `Fabric ${activeProfile.loaderVersion}`}{" "}
-                  · {activeProfile.enabledMods.length} módulos · MC{" "}
-                  {activeProfile.mcVersion}
-                </span>
-              </>
+          <button
+            type="button"
+            data-active={consoleOpen}
+            onClick={() => setConsoleOpen((v) => !v)}
+            className="vx-rail-btn"
+          >
+            <Terminal className="h-5 w-5" />
+            {runningGame && (
+              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[#10b981] shadow-[0_0_8px_#10b981]" />
             )}
-          </div>
+            <span className="vx-rail-tip">
+              Console do jogo <span className="vx-kbd">Ctrl `</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            data-active={tab === "settings"}
+            onClick={() => goTab("settings")}
+            className="vx-rail-btn"
+          >
+            <Settings className="h-5 w-5" />
+            <span className="vx-rail-tip">
+              Configurações <span className="vx-kbd">,</span>
+            </span>
+          </button>
+          <span
+            title="Tempo para abrir o launcher"
+            className="mt-1 font-mono text-[9.5px] text-[#c084fc]/70"
+          >
+            {coldStartMs}ms
+          </span>
+        </aside>
 
-          <div className="flex shrink-0 items-center gap-2">
-            {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
-              <button
-                onClick={() => void handleApplyUpdate()}
-                disabled={applyingUpdate}
-                className="mc-btn-purple flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-white cursor-pointer disabled:opacity-75"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {applyingUpdate
-                  ? updateProgress
-                    ? updateProgress.percent >= 100
-                      ? "Reiniciando..."
-                      : `Baixando ${updateProgress.percent}%...`
-                    : "Baixando..."
-                  : `Atualizar v${updateInfo.latestVersion}`}
-              </button>
-            )}
-
-            <button
-              onClick={() => setShowAuthScreen(true)}
-              className="mc-stone-btn flex items-center gap-2 px-3 py-1 text-xs font-bold text-zinc-100 cursor-pointer"
-            >
-              <PixelVeloxCrest className="h-3.5 w-3.5" />
-              {activeAccount ? "Logout" : "Entrar"}
-            </button>
-          </div>
-        </header>
-
-        {/* Scrollable Workspace (strictly zero horizontal scroll) */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[#1a1a20] p-5">
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main
+          className={
+            tab === "home"
+              ? "relative flex-1 overflow-hidden"
+              : "flex-1 overflow-y-auto overflow-x-hidden px-8 pb-10 pt-7"
+          }
+        >
           {tab === "home" && edition === "bedrock" && (
             <div className="vx-screen-fade mx-auto flex max-w-[1060px] flex-col gap-5">
               {/* BEDROCK EDITION HERO BANNER */}
-              <section className="relative overflow-hidden border-2 border-[#0b0b10] bg-[#14121d] shadow-xl">
-                <img
-                  src="/assets/velox-hero.jpg"
-                  alt="Minecraft Bedrock Edition"
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-75"
-                />
+              <section className="relative overflow-hidden border border-white/[0.07] bg-black/25 shadow-xl">
+                <div className="pointer-events-none absolute inset-0"><PixelScene variant="bedrock" /></div>
                 <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(16,13,26,0.88)_0%,rgba(16,13,26,0.52)_55%,rgba(16,13,26,0.85)_100%)]" />
 
                 <div className="relative z-10 flex flex-wrap items-center justify-between gap-5 p-6">
                   <div className="flex flex-col items-start gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="border border-[#8a3dff] bg-[#2a154d] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#e2c7ff]">
+                      <span className="border border-[#8b5cf6] bg-[#8b5cf6]/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#ddd6fe]">
                         Windows 10 / 11
                       </span>
                       {bedrockStatus?.installed ? (
-                        <span className="inline-flex items-center gap-1.5 border border-[#1d5e1f] bg-[#162918] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#78f07a]">
-                          <span className="h-1.5 w-1.5 bg-[#38b33a]" />
+                        <span className="inline-flex items-center gap-1.5 border border-[#10b981]/30 bg-[#10b981]/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#34d399]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#10b981]" />
                           Instalado · v{bedrockStatus.version ?? "Oficial"}
                         </span>
                       ) : (
-                        <span className="border border-[#6b4d16] bg-[#292011] px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+                        <span className="border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
                           {checkingBedrock
                             ? "Verificando..."
                             : "Não detectado"}
@@ -1348,15 +1489,15 @@ export default function App() {
                       )}
                     </div>
                     <VeloxWordmark size="md" />
-                    <div className="max-w-lg border-l-4 border-[#38b33a] bg-[#161422]/85 px-3.5 py-2">
+                    <div className="max-w-lg border-l-2 border-[#10b981] bg-black/25/85 px-3.5 py-2">
                       <h1 className="mc-font text-lg font-black text-white">
                         Minecraft:{" "}
-                        <span className="text-[#78f07a]">Bedrock Edition</span>
+                        <span className="text-[#34d399]">Bedrock Edition</span>
                       </h1>
                       <p className="mt-0.5 text-xs text-zinc-300">
                         Inicie o Minecraft for Windows oficial com Discord Rich
                         Presence e acesso em 1 clique à pasta{" "}
-                        <code className="text-[#c49bff]">com.mojang</code> para
+                        <code className="text-[#c4b5fd]">com.mojang</code> para
                         mundos, texturas e addons.
                       </p>
                     </div>
@@ -1397,7 +1538,7 @@ export default function App() {
 
               {/* BEDROCK LAUNCH BAR */}
               <section className="mc-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div className="flex items-center gap-2.5 border-2 border-[#0e0e13] bg-[#1a1a20] px-3.5 py-2">
+                <div className="flex items-center gap-2.5 border border-white/[0.07] bg-black/25 px-3.5 py-2">
                   <PixelStoneIcon className="h-5 w-5" />
                   <div className="text-left">
                     <div className="text-xs font-bold text-white leading-tight">
@@ -1435,7 +1576,7 @@ export default function App() {
                     title="Abrir pasta com.mojang no Explorer"
                     className="mc-stone-btn flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold text-zinc-200 cursor-pointer"
                   >
-                    <FolderOpen className="h-4 w-4 text-[#b482ff]" />
+                    <FolderOpen className="h-4 w-4 text-[#c084fc]" />
                     Abrir pasta com.mojang
                   </button>
                   <button
@@ -1457,7 +1598,7 @@ export default function App() {
               {/* BEDROCK FOLDERS & INFO CARDS */}
               <section className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 <div className="mc-panel p-4 space-y-1">
-                  <span className="bg-[#38b33a] px-2 py-0.5 text-[10px] font-black uppercase text-white">
+                  <span className="bg-[#10b981] px-2 py-0.5 text-[10px] font-black uppercase text-white">
                     Mundos
                   </span>
                   <h3 className="mc-font pt-1.5 text-sm font-black text-white">
@@ -1465,11 +1606,11 @@ export default function App() {
                   </h3>
                   <p className="text-xs text-zinc-400">
                     Faça backup ou importe mapas Bedrock direto pela pasta{" "}
-                    <code className="text-[#c49bff]">com.mojang</code>.
+                    <code className="text-[#c4b5fd]">com.mojang</code>.
                   </p>
                 </div>
                 <div className="mc-panel p-4 space-y-1">
-                  <span className="bg-[#8a3dff] px-2 py-0.5 text-[10px] font-black uppercase text-white">
+                  <span className="bg-[#8b5cf6] px-2 py-0.5 text-[10px] font-black uppercase text-white">
                     Texturas
                   </span>
                   <h3 className="mc-font pt-1.5 text-sm font-black text-white">
@@ -1497,313 +1638,247 @@ export default function App() {
           )}
 
           {tab === "home" && edition === "java" && (
-            <div className="vx-screen-fade mx-auto flex max-w-[1060px] flex-col gap-5">
-              {/* HERO BANNER WITH PORTAL FORTRESS ART + RIGHT PROFILE CARD */}
-              <section className="relative overflow-hidden border-2 border-[#0b0b10] bg-[#14121d] shadow-xl">
-                <img
-                  src="/assets/velox-hero.jpg"
-                  alt="Cenário Velox MC"
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
-                />
-                <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(16,13,26,0.82)_0%,rgba(16,13,26,0.38)_52%,rgba(16,13,26,0.78)_100%)]" />
+            <>
+              <div className="pointer-events-none absolute inset-0">
+                <PixelScene variant="java" />
+                <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(11,11,16,0.94)_0%,rgba(11,11,16,0.55)_45%,rgba(11,11,16,0.1)_75%),linear-gradient(0deg,#0b0b10_0%,transparent_38%)]" />
+              </div>
 
-                <div className="relative z-10 grid grid-cols-1 items-center gap-4 p-6 md:grid-cols-[minmax(0,1fr)_220px]">
-                  <div className="flex flex-col items-start gap-3">
-                    <VeloxWordmark size="md" />
-                    <div className="max-w-md border-l-4 border-[#8a3dff] bg-[#161422]/85 px-3.5 py-2">
-                      <h1 className="mc-font text-lg font-black text-white">
-                        Bem-vindo ao{" "}
-                        <span className="text-[#b482ff]">Velox MC!</span>
-                      </h1>
-                      <p className="mt-0.5 text-xs text-zinc-300">
-                        Engine otimizada com Sodium + Iris, gerenciamento dual
-                        de contas e HUD estilo client.
-                      </p>
-                    </div>
+              <div className="vx-screen-fade relative grid h-full grid-cols-[minmax(0,1fr)_300px] grid-rows-[1fr_auto] gap-5 px-10 pb-6 pt-8">
+                {/* Hero */}
+                <div className="max-w-[580px] self-center">
+                  <div className="mb-4 flex items-center gap-2">
+                    <span className="rounded-md bg-[#8b5cf6]/15 px-2 py-[3px] text-[11px] font-semibold text-[#c4b5fd]">
+                      JAVA EDITION
+                    </span>
+                    <span className="flex items-center gap-1 rounded-md bg-[#10b981]/10 px-2 py-[3px] text-[11px] font-semibold text-[#34d399]">
+                      <Zap className="h-3 w-3" />
+                      {coldStartMs} ms para abrir
+                    </span>
                   </div>
 
-                  {/* Right "Seu Perfil" Stone Card with 3D Skin */}
-                  <div className="mc-panel-dark flex flex-col items-center p-3 text-center">
-                    <span className="mc-font text-xs font-black uppercase text-zinc-200">
-                      Seu Perfil
-                    </span>
-                    <div className="my-1">
-                      <SkinPreview
-                        skin={activeSkin}
-                        compact
-                        interactive
-                        animate={!state.reduceAnimations}
-                      />
-                    </div>
-                    <p className="max-w-[180px] truncate text-xs font-bold text-white">
-                      {activeAccount ? activeAccount.username : "Modo Visitante"}
-                    </p>
-                    <p className="mb-2 flex items-center gap-1 text-[10px] text-zinc-400">
-                      <span
-                        className={`h-2 w-2 ${
-                          activeAccount?.kind === "microsoft"
-                            ? "bg-[#38b33a]"
-                            : activeAccount?.kind === "offline"
-                            ? "bg-[#a96cff]"
-                            : "bg-zinc-500"
-                        }`}
-                      />
-                      {activeAccount?.kind === "microsoft"
-                        ? "Microsoft Oficial"
-                        : activeAccount?.kind === "offline"
-                        ? "Perfil Offline"
-                        : "Não conectado"}
-                    </p>
-                    <button
-                      onClick={() => setTab("accounts")}
-                      className="mc-stone-btn w-full py-1.5 text-[11px] font-bold text-zinc-100 cursor-pointer"
-                    >
-                      Trocar Conta
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              {/* SIGNATURE MINECRAFT LAUNCH BAR */}
-              <section className="mc-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                {/* Version Selector Dropdown */}
-                <div className="relative">
-                  <button
-                    onClick={() => setVersionMenuOpen((v) => !v)}
-                    className="mc-stone-btn flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-bold text-white cursor-pointer"
-                  >
-                    <PixelGrassIcon className="h-5 w-5" />
-                    <div className="text-left">
-                      <div className="leading-tight">{activeProfile.name}</div>
-                      <div className="text-[10px] font-normal text-zinc-400">
-                        Fabric {activeProfile.loaderVersion}
-                      </div>
-                    </div>
-                    <ChevronDown className="ml-2 h-4 w-4 text-zinc-400" />
-                  </button>
-
-                  {versionMenuOpen && (
-                    <div className="mc-panel absolute bottom-14 left-0 z-30 w-60 p-1.5 space-y-1 shadow-2xl">
-                      {state.profiles.map((p) => (
-                        <button
-                          key={p.id}
-                          onClick={() => {
-                            updateState((prev) => ({
-                              ...prev,
-                              activeProfileId: p.id,
-                            }));
-                            setVersionMenuOpen(false);
-                          }}
-                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs cursor-pointer ${
-                            p.id === activeProfile.id
-                              ? "bg-[#8a3dff] text-white font-bold"
-                              : "text-zinc-200 hover:bg-[#32323e]"
-                          }`}
-                        >
-                          <div>
-                            <div>{p.name}</div>
-                            <div className="text-[10px] opacity-80">
-                              MC {p.mcVersion} · {p.enabledMods.length} mods
-                            </div>
-                          </div>
-                          {p.id === activeProfile.id && (
-                            <Check className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Big Iconic Green Minecraft JOGAR Button */}
-                <button
-                  onClick={handleLaunch}
-                  disabled={launching}
-                  className="mc-btn-play mc-font flex min-w-[240px] flex-1 items-center justify-center gap-3 px-8 py-3 text-xl font-black uppercase text-white sm:flex-none cursor-pointer disabled:opacity-60"
-                >
-                  {launching ? (
-                    <RefreshCw className="h-5 w-5 animate-spin" />
-                  ) : (
-                    <PixelCreeperBadge className="h-5 w-5" />
-                  )}
-                  <span className={launching ? "text-xs font-sans font-bold normal-case tracking-normal" : ""}>
-                    {launching ? (launchStage ?? "Iniciando...") : "JOGAR"}
-                  </span>
-                  {!launching && <PixelCreeperBadge className="h-5 w-5" />}
-                </button>
-
-                {/* Quick Config / Mods / Folder / Console Shortcuts */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {runningGame && (
-                    <span className="inline-flex items-center gap-1.5 border-2 border-[#1d5e1f] bg-[#162918] px-2.5 py-2 font-mono text-[11px] font-bold text-[#78f07a]">
-                      <span className="h-2 w-2 bg-[#38b33a]" />
-                      Rodando · PID {runningGame.pid}
-                    </span>
-                  )}
-                  <button
-                    onClick={() => void handleOpenInstanceFolder()}
-                    title="Abrir pasta da instância no Explorer"
-                    className="mc-stone-btn flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold text-zinc-200 cursor-pointer"
-                  >
-                    <FolderOpen className="h-4 w-4 text-[#b482ff]" />
-                    <span className="hidden sm:inline">Abrir Pasta</span>
-                  </button>
-                  <button
-                    onClick={() => setConsoleOpen((v) => !v)}
-                    title="Alternar Console do Jogo"
-                    className={`flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold cursor-pointer ${
-                      consoleOpen
-                        ? "mc-btn-purple text-white"
-                        : "mc-stone-btn text-zinc-200"
-                    }`}
-                  >
-                    <Terminal className="h-4 w-4" />
-                    <span className="hidden sm:inline">Console</span>
-                    {gameLogs.length > 0 && (
-                      <span className="border border-white/20 bg-black/30 px-1 font-mono text-[10px]">
-                        {gameLogs.length}
+                  <h1 className="text-[52px] font-extrabold leading-none tracking-[-0.045em] text-white">
+                    {profileTitle.base}{" "}
+                    {profileTitle.accent && (
+                      <span className="bg-gradient-to-r from-white to-[#c084fc] bg-clip-text text-transparent">
+                        {profileTitle.accent}
                       </span>
                     )}
-                  </button>
-                  <button
-                    onClick={() => setTab("mods")}
-                    title="Mods & Shaders"
-                    className="mc-stone-btn flex items-center gap-2 px-3 py-2.5 text-xs font-bold text-zinc-200 cursor-pointer"
-                  >
-                    <PixelCraftingIcon className="h-5 w-5" />
-                    <span className="hidden sm:inline">
-                      {activeProfile.enabledMods.length} Mods
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => setTab("settings")}
-                    title="Configurações"
-                    className="mc-stone-btn p-2.5 cursor-pointer"
-                  >
-                    <PixelGearIcon className="h-5 w-5" />
-                  </button>
-                </div>
-              </section>
+                  </h1>
+                  <p className="mt-3 max-w-[440px] text-sm text-zinc-400">
+                    {activeProfile.loader === "vanilla"
+                      ? `Minecraft ${activeProfile.mcVersion} puro, sem mods. Abre em milissegundos, joga sem esperar.`
+                      : `Fabric com Sodium, Iris e Lithium prontos de fábrica no Minecraft ${activeProfile.mcVersion}. Abre em milissegundos, joga sem esperar.`}
+                  </p>
 
-              {/* Toggleable Live Game Console (last ~150 lines from Minecraft stdout/stderr) */}
-              {consoleOpen && (
-                <section className="mc-panel p-4 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Terminal className="h-4 w-4 text-[#b482ff]" />
-                      <h3 className="mc-font text-xs font-black uppercase text-white">
-                        Console do Jogo
-                      </h3>
-                      <span className="border border-[#343442] bg-[#1a1a20] px-2 py-0.5 font-mono text-[10px] text-zinc-400">
-                        {gameLogs.length}/150 linhas
-                      </span>
-                      {runningGame && (
-                        <span className="border border-[#1d5e1f] bg-[#162918] px-2 py-0.5 font-mono text-[10px] font-bold text-[#78f07a]">
-                          Rodando · PID {runningGame.pid}
+                  {/* Launch dock */}
+                  <div className="mt-7 flex items-stretch gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleLaunch()}
+                      disabled={launching}
+                      data-running={Boolean(runningGame) && !launching}
+                      className="vx-play flex h-[58px] w-[260px] items-center justify-center gap-2.5 disabled:cursor-wait"
+                    >
+                      {launching && <span className="vx-play-shimmer" />}
+                      {launching ? (
+                        <RefreshCw className="relative h-5 w-5 animate-spin" />
+                      ) : runningGame ? (
+                        <Gamepad2 className="relative h-5 w-5" />
+                      ) : (
+                        <Play className="relative h-5 w-5 fill-current" />
+                      )}
+                      <span className="relative flex flex-col items-center leading-tight">
+                        <span className="text-[17px] font-extrabold tracking-[0.02em]">
+                          {launching ? "INICIANDO" : runningGame ? "EM JOGO" : "JOGAR"}
                         </span>
+                        <span className="max-w-[190px] truncate text-[10.5px] font-medium opacity-80">
+                          {launching
+                            ? launchStage ?? "Preparando…"
+                            : runningGame
+                            ? `PID ${runningGame.pid} · jogar de novo`
+                            : "Enter"}
+                        </span>
+                      </span>
+                    </button>
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setVersionMenuOpen((v) => !v);
+                          setAccountMenuOpen(false);
+                        }}
+                        className="vx-glass flex h-[58px] min-w-[200px] items-center gap-3 rounded-2xl px-3.5 text-left transition hover:bg-white/10"
+                      >
+                        <span className="grid h-8 w-8 place-items-center rounded-[9px] bg-[#8b5cf6]/20 text-[#c084fc]">
+                          <Boxes className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-semibold text-white">
+                            {activeProfile.name}
+                          </span>
+                          <span className="block truncate text-[11.5px] text-zinc-400">
+                            {activeProfile.loader === "vanilla" ? "Vanilla" : "Fabric"} ·{" "}
+                            {activeProfile.mcVersion}
+                            {activeProfile.enabledMods.length > 0 &&
+                              ` · ${activeProfile.enabledMods.length} mods`}
+                          </span>
+                        </span>
+                        <ChevronDown className="h-4 w-4 text-zinc-500" />
+                      </button>
+
+                      {versionMenuOpen && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="vx-pop absolute bottom-[66px] left-0 z-30 w-72 rounded-2xl border border-white/[0.12] bg-[#15151e] p-1.5 shadow-[0_20px_60px_rgba(0,0,0,0.6)]"
+                        >
+                          {state.profiles.map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                updateState((prev) => ({ ...prev, activeProfileId: p.id }));
+                                setVersionMenuOpen(false);
+                              }}
+                              className="flex w-full items-center gap-2.5 rounded-[10px] p-2 text-left transition hover:bg-white/[0.06]"
+                            >
+                              <span className="grid h-8 w-8 place-items-center rounded-[9px] bg-white/[0.06] text-zinc-300">
+                                <Boxes className="h-4 w-4" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[12.5px] font-semibold text-white">
+                                  {p.name}
+                                </span>
+                                <span className="block text-[11px] text-zinc-500">
+                                  {p.loader === "vanilla" ? "Vanilla" : "Fabric"} · {p.mcVersion} ·{" "}
+                                  {p.enabledMods.length} mods
+                                </span>
+                              </span>
+                              {p.id === activeProfile.id && (
+                                <Check className="h-4 w-4 text-[#c084fc]" />
+                              )}
+                            </button>
+                          ))}
+                          <div className="my-1 h-px bg-white/[0.07]" />
+                          <button
+                            type="button"
+                            onClick={() => goTab("versions")}
+                            className="flex w-full items-center gap-2.5 rounded-[10px] p-2 text-left text-[12.5px] text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+                          >
+                            <Plus className="h-4 w-4" />
+                            Novo perfil / gerenciar
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyLogs()}
-                        disabled={gameLogs.length === 0}
-                        className="mc-stone-btn flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold text-zinc-200 cursor-pointer disabled:opacity-45"
-                      >
-                        {consoleCopied ? (
-                          <Check className="h-3.5 w-3.5 text-[#78f07a]" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        {consoleCopied ? "Copiado" : "Copiar"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setGameLogs([])}
-                        disabled={gameLogs.length === 0}
-                        className="mc-stone-btn px-2.5 py-1 text-[11px] font-bold text-zinc-300 cursor-pointer disabled:opacity-45"
-                      >
-                        Limpar
-                      </button>
-                    </div>
-                  </div>
-                  <div className="max-h-56 overflow-y-auto border-2 border-[#0e0e13] bg-[#111116] p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
-                    {gameLogs.length === 0 ? (
-                      <p className="text-zinc-500">
-                        Os logs ao vivo do Minecraft aparecerão aqui quando você
-                        clicar em JOGAR.
-                      </p>
-                    ) : (
-                      gameLogs.map((line, i) => (
-                        <div key={i} className="whitespace-pre-wrap break-all">
-                          {line}
-                        </div>
-                      ))
-                    )}
-                    <div ref={consoleEndRef} />
-                  </div>
-                </section>
-              )}
 
-              {/* Real Launch Preparation Console Output (shown when JOGAR is clicked) */}
-              {launchReport && (
-                <section className="mc-panel-dark p-4 text-xs space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-white">
-                      {launchReport.message}
-                    </span>
-                    <span className="border border-[#343442] bg-[#26262e] px-2 py-0.5 font-mono text-[11px] text-[#c49bff]">
-                      {launchReport.authMode.toUpperCase()} ·{" "}
-                      {launchReport.loader} · {launchReport.elapsedMs} ms
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenInstanceFolder()}
+                      title="Abrir pasta da instância"
+                      className="vx-glass grid h-[58px] w-[58px] place-items-center rounded-2xl text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                    >
+                      <FolderOpen className="h-5 w-5" />
+                    </button>
                   </div>
-                  <div className="overflow-x-auto border border-[#2a2a36] bg-[#141419] px-3 py-2 font-mono text-[11px] text-zinc-400">
-                    {launchReport.jvmArgs.join(" ")}
-                  </div>
-                </section>
-              )}
 
-              {/* NOVIDADES & ATUALIZAÇÕES (Minecraft Launcher Thematic Cards) */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between border-l-4 border-[#8a3dff] pl-3">
-                  <h2 className="mc-font text-sm font-black uppercase text-white">
-                    Novidades & Atualizações
-                  </h2>
-                  <span className="text-[11px] font-semibold text-zinc-400">
-                    RAM: {activeProfile.memoryMb / 1024} GB · Shaders:{" "}
-                    {activeProfile.activeShader ? "Iris Ativo" : "Desativado"}
-                  </span>
+                  <p className="mt-3 h-[18px] truncate font-mono text-xs text-zinc-500">
+                    {launching
+                      ? `› ${launchStage ?? "Preparando engine e verificando cache"}…`
+                      : launchReport
+                      ? `Última inicialização: ${launchReport.elapsedMs} ms · ${launchReport.modsReady} mods (${launchReport.modsFromCache} do cache)`
+                      : ""}
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => goTab("mods")}
+                      className="vx-glass flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-zinc-400 transition hover:text-white"
+                    >
+                      <Package className="h-3.5 w-3.5" />
+                      <b className="font-semibold text-zinc-100">{activeProfile.enabledMods.length}</b> mods
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => goTab("settings")}
+                      className="vx-glass flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-zinc-400 transition hover:text-white"
+                    >
+                      <Cpu className="h-3.5 w-3.5" />
+                      <b className="font-semibold text-zinc-100">
+                        {(activeProfile.memoryMb / 1024).toFixed(activeProfile.memoryMb % 1024 ? 1 : 0)} GB
+                      </b>
+                      · {activeProfile.jvmPreset === "zgc-gen" ? "ZGC" : activeProfile.jvmPreset === "aikar" ? "Aikar" : "Padrão"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        goTab("mods");
+                        setModSubTab("shaders");
+                      }}
+                      className="vx-glass flex h-7 max-w-[220px] items-center gap-1.5 rounded-lg px-2.5 text-xs text-zinc-400 transition hover:text-white"
+                    >
+                      <Sun className="h-3.5 w-3.5 shrink-0" />
+                      Shader <b className="truncate font-semibold text-zinc-100">{shaderLabel}</b>
+                    </button>
+                    <span className="vx-glass flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-zinc-400">
+                      <Zap className="h-3.5 w-3.5" />
+                      Java <b className="font-semibold text-zinc-100">{activeJava ? activeJava.major : "—"}</b>
+                    </span>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {/* Player */}
+                <div className="flex flex-col items-center justify-center self-stretch">
+                  <span className="mb-2 flex items-center gap-1.5 rounded-lg bg-black/45 px-2.5 py-1 text-[12.5px] font-semibold backdrop-blur">
+                    <span className={`h-[7px] w-[7px] rounded-full ${accountDot}`} />
+                    {activeAccount ? activeAccount.username : "Visitante"}
+                  </span>
+                  <SkinPreview
+                    skin={activeSkin}
+                    interactive
+                    animate={!state.reduceAnimations}
+                  />
+                  <span className="-mt-3 h-4 w-28 rounded-[50%] bg-[radial-gradient(rgba(0,0,0,0.55),transparent_70%)]" />
+                  <button
+                    type="button"
+                    onClick={() => goTab("skins")}
+                    className="mt-3 text-[11.5px] font-medium text-zinc-500 transition hover:text-white"
+                  >
+                    Trocar skin →
+                  </button>
+                </div>
+
+                {/* News */}
+                <div className="col-span-2 grid grid-cols-3 gap-3">
                   {NEWS_CARDS.map((card) => (
                     <div
                       key={card.id}
-                      className="mc-panel flex flex-col justify-between p-3.5"
+                      className="relative overflow-hidden rounded-[14px] border border-white/[0.07] bg-[#14141c]/70 px-4 py-3.5 backdrop-blur-xl transition hover:-translate-y-0.5 hover:border-white/[0.12]"
                     >
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <span
-                            className={`px-2 py-0.5 text-[10px] font-black tracking-wider ${card.tagBg}`}
-                          >
-                            {card.tag}
-                          </span>
-                          <span className="font-mono text-[10px] text-zinc-400">
-                            {card.date}
-                          </span>
-                        </div>
-                        <h3 className="mc-font mt-2.5 text-sm font-black text-white">
-                          {card.title}
-                        </h3>
-                        <p className="mt-1 text-xs text-zinc-400">
-                          {card.summary}
-                        </p>
-                      </div>
+                      <span
+                        className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full opacity-35 blur-[30px]"
+                        style={{ background: card.accent }}
+                      />
+                      <span
+                        className="rounded-md px-2 py-[3px] text-[11px] font-semibold"
+                        style={{ background: `${card.accent}26`, color: card.accent }}
+                      >
+                        {card.tag}
+                      </span>
+                      <h3 className="mb-0.5 mt-2 text-[13px] font-semibold tracking-[-0.01em] text-white">
+                        {card.title}
+                      </h3>
+                      <p className="line-clamp-2 text-[11.5px] text-zinc-400">
+                        {card.summary}
+                      </p>
                     </div>
                   ))}
                 </div>
-              </section>
-            </div>
+              </div>
+            </>
           )}
 
           {tab === "accounts" && (
@@ -1822,7 +1897,7 @@ export default function App() {
           {tab === "versions" && (
             <div className="vx-screen-fade mx-auto max-w-[1060px] space-y-4">
               <div>
-                <h2 className="mc-font text-xl font-black uppercase text-white">
+                <h2 className="text-2xl font-bold tracking-tight text-white">
                   Versões & Perfis
                 </h2>
                 <p className="text-xs text-zinc-400">
@@ -1845,7 +1920,7 @@ export default function App() {
                       value={versionSearch}
                       onChange={(e) => setVersionSearch(e.target.value)}
                       placeholder="Ex.: 1.21, 1.20.4, 1.8.9..."
-                      className="w-full border-2 border-[#0e0e13] bg-[#15151b] py-2 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#8a3dff]"
+                      className="w-full border border-white/[0.07] bg-black/25 py-2 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#8b5cf6]"
                     />
                   </div>
                 </div>
@@ -1864,7 +1939,7 @@ export default function App() {
                         type="checkbox"
                         checked={includeSnapshots}
                         onChange={(e) => setIncludeSnapshots(e.target.checked)}
-                        className="accent-[#8a3dff]"
+                        className="accent-[#8b5cf6]"
                       />
                       Snapshots
                     </label>
@@ -1879,7 +1954,7 @@ export default function App() {
                         setNewProfileLoader("vanilla");
                       }
                     }}
-                    className="mt-1 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
+                    className="mt-1 w-full border border-white/[0.07] bg-black/25 px-3 py-2 text-xs text-white outline-none"
                   >
                     {filteredMcVersions.length > 0 ? (
                       filteredMcVersions.map((v) => (
@@ -1910,7 +1985,7 @@ export default function App() {
                     onChange={(e) =>
                       setNewProfileLoader(e.target.value as "fabric" | "vanilla")
                     }
-                    className="mt-1 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
+                    className="mt-1 w-full border border-white/[0.07] bg-black/25 px-3 py-2 text-xs text-white outline-none"
                   >
                     <option
                       value="fabric"
@@ -1933,7 +2008,7 @@ export default function App() {
                     value={newProfileName}
                     onChange={(e) => setNewProfileName(e.target.value)}
                     placeholder={`Ex.: Velox ${newProfileVersion}`}
-                    className="mt-1 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#8a3dff]"
+                    className="mt-1 w-full border border-white/[0.07] bg-black/25 px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#8b5cf6]"
                   />
                 </div>
                 <button
@@ -1950,15 +2025,15 @@ export default function App() {
                   return (
                     <div
                       key={profile.id}
-                      className={`p-4 border-2 ${
+                      className={`p-4 border ${
                         selected
-                          ? "border-[#8a3dff] bg-[#241c38]"
+                          ? "border-[#8b5cf6] bg-[#8b5cf6]/10"
                           : "mc-panel"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <span className="border border-[#383846] bg-[#1a1a20] px-2 py-0.5 font-mono text-[10px] font-bold text-[#c49bff]">
+                          <span className="border border-white/[0.07] bg-black/25 px-2 py-0.5 font-mono text-[10px] font-bold text-[#c4b5fd]">
                             MC {profile.mcVersion} · Fabric{" "}
                             {profile.loaderVersion}
                           </span>
@@ -2032,7 +2107,7 @@ export default function App() {
                   ))}
                 </div>
 
-                <span className="border-2 border-[#0e0e13] bg-[#1a1a20] px-2.5 py-1.5 font-mono text-xs text-zinc-300">
+                <span className="border border-white/[0.07] bg-black/25 px-2.5 py-1.5 font-mono text-xs text-zinc-300">
                   {activeProfile.mcVersion} · Fabric
                 </span>
 
@@ -2059,7 +2134,7 @@ export default function App() {
                           ? "Buscar shaders Iris no Modrinth (ex.: complementary, photon)..."
                           : "Filtrar módulos da engine..."
                       }
-                      className="w-full border-2 border-[#0e0e13] bg-[#15151b] py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-[#8a3dff]"
+                      className="w-full border border-white/[0.07] bg-black/25 py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-[#8b5cf6]"
                     />
                   </div>
                   {(modSubTab === "browse" || modSubTab === "shaders") && (
@@ -2087,7 +2162,7 @@ export default function App() {
                           className="mc-panel flex items-center gap-3.5 p-3"
                         >
                           <div
-                            className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-[#0e0e13] text-xs font-black"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center border border-white/[0.07] text-xs font-black"
                             style={{
                               backgroundColor: `${mod.badgeColor}24`,
                               color: mod.badgeColor,
@@ -2146,10 +2221,10 @@ export default function App() {
                               <img
                                 src={hit.iconUrl}
                                 alt={hit.title}
-                                className="h-11 w-11 shrink-0 border-2 border-[#0e0e13] bg-[#15151b] object-cover"
+                                className="h-11 w-11 shrink-0 border border-white/[0.07] bg-black/25 object-cover"
                               />
                             ) : (
-                              <div className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-[#0e0e13] bg-[#1a1a20] text-xs font-bold">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center border border-white/[0.07] bg-black/25 text-xs font-bold">
                                 MOD
                               </div>
                             )}
@@ -2195,7 +2270,7 @@ export default function App() {
                               {installedShaders.length})
                             </h3>
                             <p className="text-[11px] text-zinc-400">
-                              Arquivos <code className="text-[#c49bff]">.zip</code>{" "}
+                              Arquivos <code className="text-[#c4b5fd]">.zip</code>{" "}
                               em <code className="text-zinc-300">shaderpacks/</code>{" "}
                               · alterações gravam direto em{" "}
                               <code className="text-zinc-300">
@@ -2234,14 +2309,14 @@ export default function App() {
                               return (
                                 <div
                                   key={filename}
-                                  className={`flex items-center justify-between gap-3 border-2 px-3 py-2 ${
+                                  className={`flex items-center justify-between gap-3 border px-3 py-2 ${
                                     isActiveFile
-                                      ? "border-[#8a3dff] bg-[#241c38]"
-                                      : "border-[#0e0e13] bg-[#1a1a22]"
+                                      ? "border-[#8b5cf6] bg-[#8b5cf6]/10"
+                                      : "border-white/[0.07] bg-[#1a1a22]"
                                   }`}
                                 >
                                   <div className="flex min-w-0 items-center gap-2">
-                                    <Sparkles className="h-4 w-4 shrink-0 text-[#b482ff]" />
+                                    <Sparkles className="h-4 w-4 shrink-0 text-[#c084fc]" />
                                     <span className="truncate font-mono text-xs font-semibold text-white">
                                       {filename}
                                     </span>
@@ -2292,7 +2367,7 @@ export default function App() {
                             return (
                               <div
                                 key={sh.id}
-                                className={`flex items-center justify-between gap-3 border-2 p-3.5 ${
+                                className={`flex items-center justify-between gap-3 border p-3.5 ${
                                   selected
                                     ? "mc-panel-highlight"
                                     : "mc-panel"
@@ -2344,7 +2419,7 @@ export default function App() {
                             {activeProfile.mcVersion})
                           </p>
                           {searchingMods && (
-                            <span className="text-[11px] text-[#c49bff]">
+                            <span className="text-[11px] text-[#c4b5fd]">
                               Carregando catálogo...
                             </span>
                           )}
@@ -2369,10 +2444,10 @@ export default function App() {
                                 <img
                                   src={hit.iconUrl}
                                   alt={hit.title}
-                                  className="h-11 w-11 shrink-0 border-2 border-[#0e0e13] bg-[#15151b] object-cover"
+                                  className="h-11 w-11 shrink-0 border border-white/[0.07] bg-black/25 object-cover"
                                 />
                               ) : (
-                                <div className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-[#0e0e13] bg-[#1a1a20] text-[10px] font-bold">
+                                <div className="flex h-11 w-11 shrink-0 items-center justify-center border border-white/[0.07] bg-black/25 text-[10px] font-bold">
                                   IRIS
                                 </div>
                               )}
@@ -2516,10 +2591,10 @@ export default function App() {
                     <button
                       key={skin.id}
                       onClick={() => selectSkin(skin.id)}
-                      className={`flex flex-col items-center border-2 p-3 text-center cursor-pointer ${
+                      className={`flex flex-col items-center border p-3 text-center cursor-pointer ${
                         skin.active
-                          ? "border-[#8a3dff] bg-[#241c38]"
-                          : "mc-panel-dark hover:bg-[#23232e]"
+                          ? "border-[#8b5cf6] bg-[#8b5cf6]/10"
+                          : "mc-panel-dark hover:bg-white/[0.04]"
                       }`}
                     >
                       <SkinPreview
@@ -2545,12 +2620,12 @@ export default function App() {
             <div className="vx-screen-fade mx-auto max-w-[1060px] space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="mc-font text-xl font-black uppercase text-white">
+                  <h2 className="text-2xl font-bold tracking-tight text-white">
                     Client & HUD
                   </h2>
                   <p className="text-xs text-zinc-400">
                     Módulos salvos automaticamente em{" "}
-                    <code className="text-[#c49bff]">
+                    <code className="text-[#c4b5fd]">
                       config/velox-client.json
                     </code>
                     .
@@ -2561,7 +2636,7 @@ export default function App() {
                   onClick={handleResetHudPositions}
                   className="mc-stone-btn flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-zinc-200 cursor-pointer"
                 >
-                  <RotateCcw className="h-3.5 w-3.5 text-[#b482ff]" />
+                  <RotateCcw className="h-3.5 w-3.5 text-[#c084fc]" />
                   Resetar posições
                 </button>
               </div>
@@ -2608,10 +2683,10 @@ export default function App() {
                                   accentColor: hex,
                                 })
                               }
-                              className={`h-6 w-6 border-2 cursor-pointer ${
+                              className={`h-6 w-6 border cursor-pointer ${
                                 chosen.accentColor.toLowerCase() === hex
                                   ? "border-white scale-110"
-                                  : "border-[#0e0e13]"
+                                  : "border-white/[0.07]"
                               }`}
                               style={{ backgroundColor: hex }}
                             />
@@ -2625,7 +2700,7 @@ export default function App() {
                               })
                             }
                             title="Escolher qualquer cor"
-                            className="h-6 w-7 cursor-pointer border-2 border-[#0e0e13] bg-transparent"
+                            className="h-6 w-7 cursor-pointer border border-white/[0.07] bg-transparent"
                           />
                         </div>
                       </div>
@@ -2645,7 +2720,7 @@ export default function App() {
                               scale: Number(e.target.value),
                             })
                           }
-                          className="w-28 accent-[#8a3dff]"
+                          className="w-28 accent-[#8b5cf6]"
                         />
                       </div>
                     </div>
@@ -2736,7 +2811,7 @@ export default function App() {
           {tab === "settings" && (
             <div className="vx-screen-fade mx-auto max-w-3xl space-y-4">
               <div>
-                <h2 className="mc-font text-xl font-black uppercase text-white">
+                <h2 className="text-2xl font-bold tracking-tight text-white">
                   Configurações
                 </h2>
                 <p className="text-xs text-zinc-400">
@@ -2793,7 +2868,7 @@ export default function App() {
 
                 {applyingUpdate && (
                   <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center justify-between text-[11px] font-mono text-[#c49bff]">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-[#c4b5fd]">
                       <span>
                         {updateProgress && updateProgress.percent >= 100
                           ? "Aplicando atualização e reiniciando..."
@@ -2801,9 +2876,9 @@ export default function App() {
                       </span>
                       <span>{updateProgress?.percent ?? 0}%</span>
                     </div>
-                    <div className="h-2.5 w-full border-2 border-[#0e0e13] bg-[#14141a]">
+                    <div className="h-2.5 w-full border border-white/[0.07] bg-[#14141a]">
                       <div
-                        className="h-full bg-[#8a3dff] transition-all duration-150"
+                        className="h-full bg-[#8b5cf6] transition-all duration-150"
                         style={{
                           width: `${Math.min(
                             100,
@@ -2863,7 +2938,7 @@ export default function App() {
                       }))
                     }
                     placeholder="Client ID configurado"
-                    className="w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-[#8a3dff]"
+                    className="w-full border border-white/[0.07] bg-black/25 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-[#8b5cf6]"
                   />
                   <button
                     type="button"
@@ -2886,7 +2961,7 @@ export default function App() {
                     <span className="font-bold text-white">
                       Memória RAM Alocada
                     </span>
-                    <span className="font-mono text-[#c49bff]">
+                    <span className="font-mono text-[#c4b5fd]">
                       {activeProfile.memoryMb} MB (
                       {(activeProfile.memoryMb / 1024).toFixed(1)} GB)
                     </span>
@@ -2906,7 +2981,7 @@ export default function App() {
                         ),
                       }));
                     }}
-                    className="mt-2 w-full accent-[#8a3dff]"
+                    className="mt-2 w-full accent-[#8b5cf6]"
                   />
                 </div>
 
@@ -2930,7 +3005,7 @@ export default function App() {
                           "info"
                         );
                       }}
-                      className="mt-1.5 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
+                      className="mt-1.5 w-full border border-white/[0.07] bg-black/25 px-3 py-2 text-xs text-white outline-none"
                     >
                       <option value="zgc-gen">
                         Java 21 Generational ZGC (Menor latência)
@@ -2954,7 +3029,7 @@ export default function App() {
                         }));
                         notify("Instalação Java atualizada.", "info");
                       }}
-                      className="mt-1.5 w-full border-2 border-[#0e0e13] bg-[#15151b] px-3 py-2 text-xs text-white outline-none"
+                      className="mt-1.5 w-full border border-white/[0.07] bg-black/25 px-3 py-2 text-xs text-white outline-none"
                     >
                       {javaList.length > 0 ? (
                         javaList.map((j) => (
@@ -3090,7 +3165,88 @@ export default function App() {
             </div>
           )}
         </main>
+
+        {/* Console drawer */}
+        <section
+          className={`absolute inset-x-0 bottom-0 z-40 flex h-[280px] flex-col border-t border-white/[0.12] bg-[#08080c]/95 backdrop-blur-2xl transition-transform duration-200 ${
+            consoleOpen ? "translate-y-0" : "pointer-events-none translate-y-full"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 border-b border-white/[0.07] px-4 py-2">
+            <Terminal className="h-4 w-4 text-zinc-400" />
+            <span className="text-xs font-semibold">Console do jogo</span>
+            <span className="font-mono text-[10.5px] text-zinc-600">
+              {gameLogs.length}/150
+            </span>
+            {runningGame && (
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#34d399]">
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                ao vivo · PID {runningGame.pid}
+              </span>
+            )}
+            <div className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => void handleCopyLogs()}
+                disabled={gameLogs.length === 0}
+                className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-zinc-400 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
+              >
+                {consoleCopied ? <Check className="h-3.5 w-3.5 text-[#34d399]" /> : <Copy className="h-3.5 w-3.5" />}
+                {consoleCopied ? "Copiado" : "Copiar"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setGameLogs([])}
+                disabled={gameLogs.length === 0}
+                className="flex h-7 items-center rounded-lg px-2.5 text-xs text-zinc-400 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
+              >
+                Limpar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConsoleOpen(false)}
+                className="grid h-7 w-7 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 overflow-y-auto px-4 py-2.5 font-mono text-[11.5px] leading-[1.7] text-zinc-400">
+            {gameLogs.length === 0 ? (
+              <p className="text-zinc-600">
+                Os logs do Minecraft aparecem aqui quando você clicar em JOGAR.
+              </p>
+            ) : (
+              gameLogs.map((line, i) => (
+                <div
+                  key={i}
+                  className={`whitespace-pre-wrap break-all ${
+                    line.startsWith("[Velox]")
+                      ? line.includes("ERRO")
+                        ? "text-red-400"
+                        : "text-[#c4b5fd]"
+                      : /WARN/.test(line)
+                      ? "text-amber-300"
+                      : /ERROR|Exception/.test(line)
+                      ? "text-red-400"
+                      : ""
+                  }`}
+                >
+                  {line}
+                </div>
+              ))
+            )}
+            <div ref={consoleEndRef} />
+          </div>
+        </section>
+        </div>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        commands={paletteCommands}
+        onClose={() => setPaletteOpen(false)}
+      />
 
       {/* Dual Independent Auth Modal (quick add from inside launcher) */}
       <AuthModal
@@ -3104,22 +3260,24 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
       />
 
-      {/* Minimal Minecraft-framed notifications */}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2">
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            className={`border-2 px-3.5 py-2 text-xs font-bold shadow-xl ${
-              toast.tone === "success"
-                ? "border-[#1d5e1f] bg-[#162918] text-[#78f07a]"
-                : toast.tone === "warn"
-                ? "border-[#6b4d16] bg-[#292011] text-amber-200"
-                : "border-[#0e0e13] bg-[#26262e] text-zinc-100"
-            }`}
-          >
-            {toast.message}
-          </div>
-        ))}
+      {/* Notifications */}
+      <div className="pointer-events-none fixed bottom-5 right-5 z-[200] flex flex-col gap-2">
+        {toasts.map((toast) => {
+          const color =
+            toast.tone === "success" ? "#34d399" : toast.tone === "warn" ? "#fbbf24" : "#60a5fa";
+          return (
+            <div
+              key={toast.id}
+              className="vx-toast flex max-w-[380px] items-center gap-2.5 rounded-xl border border-white/[0.12] bg-[#1a1a24] px-3.5 py-2.5 text-[12.5px] text-zinc-100 shadow-[0_14px_40px_rgba(0,0,0,0.5)]"
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ background: color, boxShadow: `0 0 10px ${color}` }}
+              />
+              {toast.message}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -3135,13 +3293,15 @@ function Switch({
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
       onClick={onChange}
-      className={`h-5 w-10 shrink-0 border-2 border-[#0e0e13] p-0.5 transition cursor-pointer ${
-        checked ? "bg-[#38b33a]" : "bg-[#1a1a20]"
+      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${
+        checked ? "bg-[#8b5cf6]" : "bg-white/[0.12]"
       }`}
     >
-      <div
-        className={`h-3 w-3.5 bg-zinc-100 transition ${
+      <span
+        className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
           checked ? "translate-x-4" : "translate-x-0"
         }`}
       />

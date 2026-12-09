@@ -36,7 +36,7 @@ export function PixelPortalIcon({ className = "h-5 w-5" }: { className?: string 
     <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges">
       <rect x="2" y="1" width="12" height="14" fill="#181224" />
       <rect x="3" y="2" width="10" height="12" fill="#2d1f42" />
-      <rect x="4" y="3" width="8" height="10" fill="#8a3dff" />
+      <rect x="4" y="3" width="8" height="10" fill="#8b5cf6" />
       <rect x="5" y="4" width="3" height="4" fill="#b780ff" />
       <rect x="8" y="7" width="3" height="4" fill="#6a21d9" />
       <rect x="6" y="8" width="2" height="3" fill="#d3b2ff" />
@@ -68,9 +68,9 @@ export function PixelSkinHeadIcon({ className = "h-5 w-5" }: { className?: strin
       <rect x="2" y="5" width="2" height="2" fill="#3a2520" />
       <rect x="12" y="5" width="2" height="2" fill="#3a2520" />
       <rect x="4" y="8" width="2" height="2" fill="#ffffff" />
-      <rect x="5" y="8" width="1" height="2" fill="#8a3dff" />
+      <rect x="5" y="8" width="1" height="2" fill="#8b5cf6" />
       <rect x="10" y="8" width="2" height="2" fill="#ffffff" />
-      <rect x="10" y="8" width="1" height="2" fill="#8a3dff" />
+      <rect x="10" y="8" width="1" height="2" fill="#8b5cf6" />
       <rect x="6" y="11" width="4" height="2" fill="#8b5a3c" />
     </svg>
   );
@@ -82,7 +82,7 @@ export function PixelHudIcon({ className = "h-5 w-5" }: { className?: string }) 
       <rect x="1" y="2" width="14" height="10" fill="#0d0d12" />
       <rect x="2" y="3" width="12" height="8" fill="#2b2c3b" />
       <rect x="3" y="4" width="4" height="2" fill="#38b33a" />
-      <rect x="10" y="4" width="3" height="2" fill="#8a3dff" />
+      <rect x="10" y="4" width="3" height="2" fill="#8b5cf6" />
       <rect x="3" y="8" width="10" height="2" fill="#636682" />
       <rect x="6" y="12" width="4" height="2" fill="#525262" />
       <rect x="4" y="14" width="8" height="1" fill="#77778c" />
@@ -107,8 +107,8 @@ export function PixelGearIcon({ className = "h-5 w-5" }: { className?: string })
 export function PixelShieldIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges">
-      <rect x="3" y="2" width="10" height="8" fill="#8a3dff" />
-      <rect x="4" y="3" width="8" height="6" fill="#b482ff" />
+      <rect x="3" y="2" width="10" height="8" fill="#8b5cf6" />
+      <rect x="4" y="3" width="8" height="6" fill="#c084fc" />
       <rect x="4" y="10" width="8" height="2" fill="#6a21d9" />
       <rect x="6" y="12" width="4" height="2" fill="#571cb8" />
       <rect x="7" y="4" width="2" height="4" fill="#ffffff" />
@@ -120,10 +120,10 @@ export function PixelShieldIcon({ className = "h-4 w-4" }: { className?: string 
 export function PixelBoltIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges">
-      <rect x="8" y="1" width="4" height="3" fill="#e2c7ff" />
-      <rect x="6" y="4" width="4" height="3" fill="#b482ff" />
-      <rect x="4" y="7" width="8" height="2" fill="#8a3dff" />
-      <rect x="6" y="9" width="4" height="3" fill="#b482ff" />
+      <rect x="8" y="1" width="4" height="3" fill="#ddd6fe" />
+      <rect x="6" y="4" width="4" height="3" fill="#c084fc" />
+      <rect x="4" y="7" width="8" height="2" fill="#8b5cf6" />
+      <rect x="6" y="9" width="4" height="3" fill="#c084fc" />
       <rect x="4" y="12" width="4" height="3" fill="#6a21d9" />
     </svg>
   );
@@ -132,8 +132,8 @@ export function PixelBoltIcon({ className = "h-4 w-4" }: { className?: string })
 export function PixelAmethystIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges">
-      <rect x="7" y="2" width="2" height="12" fill="#a96cff" />
-      <rect x="5" y="5" width="6" height="7" fill="#8a3dff" />
+      <rect x="7" y="2" width="2" height="12" fill="#c084fc" />
+      <rect x="5" y="5" width="6" height="7" fill="#8b5cf6" />
       <rect x="3" y="8" width="2" height="5" fill="#6a21d9" />
       <rect x="11" y="7" width="2" height="6" fill="#6a21d9" />
       <rect x="7" y="3" width="1" height="4" fill="#ecdfff" />
@@ -141,19 +141,17 @@ export function PixelAmethystIcon({ className = "h-4 w-4" }: { className?: strin
   );
 }
 
+/** Official Velox "V" logo (same art as the app icon). */
+export const VELOX_LOGO_SRC = "/assets/velox-logo.png";
+
 export function PixelVeloxCrest({ className = "h-8 w-8" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges">
-      <rect x="1" y="2" width="4" height="3" fill="#b482ff" />
-      <rect x="11" y="2" width="4" height="3" fill="#b482ff" />
-      <rect x="2" y="5" width="4" height="3" fill="#9a55ff" />
-      <rect x="10" y="5" width="4" height="3" fill="#9a55ff" />
-      <rect x="4" y="8" width="3" height="3" fill="#8a3dff" />
-      <rect x="9" y="8" width="3" height="3" fill="#8a3dff" />
-      <rect x="5" y="11" width="6" height="2" fill="#6d28d9" />
-      <rect x="6" y="13" width="4" height="1" fill="#571cb8" />
-      <rect x="7" y="14" width="2" height="1" fill="#471599" />
-    </svg>
+    <img
+      src={VELOX_LOGO_SRC}
+      alt="Velox"
+      draggable={false}
+      className={`${className} select-none rounded-[22%]`}
+    />
   );
 }
 
@@ -177,8 +175,8 @@ export function PixelLoaderRing({ className = "h-9 w-9" }: { className?: string 
       shapeRendering="crispEdges"
     >
       <rect x="6" y="1" width="4" height="2" fill="#d8b8ff" />
-      <rect x="10" y="2" width="3" height="2" fill="#b482ff" />
-      <rect x="13" y="5" width="2" height="4" fill="#8a3dff" />
+      <rect x="10" y="2" width="3" height="2" fill="#c084fc" />
+      <rect x="13" y="5" width="2" height="4" fill="#8b5cf6" />
       <rect x="11" y="10" width="2" height="3" fill="#6a21d9" />
       <rect x="6" y="13" width="4" height="2" fill="#4f18a8" />
       <rect x="3" y="11" width="2" height="2" fill="#371270" />
@@ -190,24 +188,21 @@ export function PixelLoaderRing({ className = "h-9 w-9" }: { className?: string 
 export function VeloxWordmark({ size = "lg" }: { size?: "md" | "lg" }) {
   const isLg = size === "lg";
   return (
-    <div className="inline-flex flex-col items-center select-none">
-      <div className="flex items-center gap-2">
-        <PixelVeloxCrest className={isLg ? "h-10 w-10" : "h-7 w-7"} />
-        <div className="flex flex-col leading-none">
-          <span
-            className={`mc-font font-black uppercase tracking-wider text-zinc-100 ${
-              isLg ? "text-4xl leading-none" : "text-2xl leading-none"
-            }`}
-            style={{
-              textShadow: "0 4px 0 #14141c, 3px 3px 0 #0a0a0e",
-            }}
-          >
-            VELOX <span className="text-[#b482ff]">MC</span>
-          </span>
-        </div>
-      </div>
-      <div className="mt-1.5 border-2 border-[#0d0718] bg-[#2a154d] px-4 py-0.5 text-[10px] font-bold tracking-[0.28em] text-[#e5d0ff] shadow-[inset_1px_1px_0_#a96cff]">
-        VELOX MC LAUNCHER
+    <div className="inline-flex select-none items-center gap-3">
+      <PixelVeloxCrest
+        className={`${isLg ? "h-12 w-12" : "h-9 w-9"} shadow-[0_0_28px_rgba(139,92,246,0.45)]`}
+      />
+      <div className="flex flex-col leading-none">
+        <span
+          className={`font-extrabold tracking-[-0.04em] text-white ${
+            isLg ? "text-4xl" : "text-2xl"
+          }`}
+        >
+          velox
+        </span>
+        <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#c084fc]">
+          Minecraft Launcher
+        </span>
       </div>
     </div>
   );

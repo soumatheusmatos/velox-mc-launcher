@@ -110,7 +110,7 @@ export function HudPreview({
       case "fps":
         return (
           <div
-            className="border border-[#262838] bg-[#13141c]/90 px-2.5 py-1 text-xs font-mono font-bold"
+            className="border border-white/[0.07] bg-black/25/90 px-2.5 py-1 text-xs font-mono font-bold"
             style={{ color: mod.accentColor }}
           >
             562 FPS <span className="text-zinc-400">· Sodium</span>
@@ -119,7 +119,7 @@ export function HudPreview({
       case "cps":
         return (
           <div
-            className="border border-[#262838] bg-[#13141c]/90 px-2.5 py-1 text-xs font-mono font-bold"
+            className="border border-white/[0.07] bg-black/25/90 px-2.5 py-1 text-xs font-mono font-bold"
             style={{ color: mod.accentColor }}
           >
             {cps} | 0 CPS
@@ -128,7 +128,7 @@ export function HudPreview({
       case "coords":
         return (
           <div
-            className="border border-[#262838] bg-[#13141c]/90 px-2.5 py-1 text-xs font-mono"
+            className="border border-white/[0.07] bg-black/25/90 px-2.5 py-1 text-xs font-mono"
             style={{ color: mod.accentColor }}
           >
             X: 142 · Y: 68 · Z: -410
@@ -137,7 +137,7 @@ export function HudPreview({
       case "ping":
         return (
           <div
-            className="border border-[#262838] bg-[#13141c]/90 px-2.5 py-1 text-xs font-mono font-bold"
+            className="border border-white/[0.07] bg-black/25/90 px-2.5 py-1 text-xs font-mono font-bold"
             style={{ color: mod.accentColor }}
           >
             18 ms
@@ -146,7 +146,7 @@ export function HudPreview({
       case "armor":
         return (
           <div
-            className="flex gap-2 border border-[#262838] bg-[#13141c]/90 px-2.5 py-1 text-[11px] font-mono"
+            className="flex gap-2 border border-white/[0.07] bg-black/25/90 px-2.5 py-1 text-[11px] font-mono"
             style={{ color: mod.accentColor }}
           >
             <span>407</span>
@@ -195,11 +195,11 @@ export function HudPreview({
             </div>
             {hud.keystrokesShowCps && (
               <div className="flex gap-1">
-                <div className="flex h-7 w-[58px] flex-col items-center justify-center border border-[#282a3b] bg-[#13141c]/90 text-[10px] leading-tight text-zinc-200">
+                <div className="flex h-7 w-[58px] flex-col items-center justify-center border border-white/[0.07] bg-black/25/90 text-[10px] leading-tight text-zinc-200">
                   <span>LMB</span>
                   <span style={{ color: mod.accentColor }}>{cps} CPS</span>
                 </div>
-                <div className="flex h-7 w-[58px] flex-col items-center justify-center border border-[#282a3b] bg-[#13141c]/90 text-[10px] leading-tight text-zinc-200">
+                <div className="flex h-7 w-[58px] flex-col items-center justify-center border border-white/[0.07] bg-black/25/90 text-[10px] leading-tight text-zinc-200">
                   <span>RMB</span>
                   <span style={{ color: mod.accentColor }}>0 CPS</span>
                 </div>
@@ -230,7 +230,7 @@ export function HudPreview({
     <div
       ref={stageRef}
       onMouseDown={registerClick}
-      className="relative h-80 w-full overflow-hidden border-2 border-[#0e0e13] bg-[#0d0d14] select-none cursor-crosshair"
+      className="relative h-80 w-full overflow-hidden border border-white/[0.07] bg-[#0d0d14] select-none cursor-crosshair"
     >
       {/* Background grid */}
       <div className="pointer-events-none absolute inset-0 opacity-25 bg-[linear-gradient(#2c2e42_1px,transparent_1px),linear-gradient(90deg,#2c2e42_1px,transparent_1px)] bg-[size:28px_28px]" />
@@ -254,7 +254,7 @@ export function HudPreview({
                 transformOrigin: "top left",
               }}
               className={`absolute cursor-move p-0.5 transition-shadow ${
-                isSelected ? "ring-2 ring-[#8a3dff] bg-[#8a3dff]/10 z-20" : "z-10"
+                isSelected ? "ring-2 ring-[#8b5cf6] bg-[#8b5cf6]/10 z-20" : "z-10"
               }`}
               title={`Arraste para mover ${mod.label}`}
             >
@@ -264,12 +264,12 @@ export function HudPreview({
         })}
 
       {hud.toggleSprint && (
-        <span className="pointer-events-none absolute bottom-9 left-3 border border-[#262838] bg-[#13141c]/90 px-2 py-0.5 font-mono text-[11px] text-[#c49bff]">
+        <span className="pointer-events-none absolute bottom-9 left-3 border border-white/[0.07] bg-black/25/90 px-2 py-0.5 font-mono text-[11px] text-[#c4b5fd]">
           [Sprint: Ativo]
         </span>
       )}
 
-      <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 border border-[#262838] bg-[#14141d]/90 px-3 py-0.5 text-[10px] text-zinc-300">
+      <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 border border-white/[0.07] bg-[#14141d]/90 px-3 py-0.5 text-[10px] text-zinc-300">
         Arraste qualquer módulo para posicionar · Clique para mudar cor e escala · Teste WASD/Espaço
       </div>
     </div>
