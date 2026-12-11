@@ -165,7 +165,7 @@ export default function App() {
 
   const [javaList, setJavaList] = useState<JavaInstallation[]>([]);
   const [coldStartMs, setColdStartMs] = useState<number>(1);
-  const [appVersion, setAppVersion] = useState<string>("0.8.0");
+  const [appVersion, setAppVersion] = useState<string>("0.8.1");
   const [launching, setLaunching] = useState(false);
   const [launchStage, setLaunchStage] = useState<string | null>(null);
   const [launchReport, setLaunchReport] =
@@ -252,7 +252,7 @@ export default function App() {
       setAccountsStore(payload.accounts);
       setJavaList(payload.javaInstallations);
       setColdStartMs(payload.coldStartMs);
-      setAppVersion(payload.appVersion || "0.8.0");
+      setAppVersion(payload.appVersion || "0.8.1");
       if (payload.accounts.accounts.length === 0 && !guestBypassedRef.current) {
         setShowAuthScreen(true);
       }

@@ -1,0 +1,22 @@
+name: Windows vault check (no release)
+on:
+  push:
+    branches: ['fix/windows-login-vault-and-docs']
+permissions:
+  contents: read
+jobs:
+  test-vault:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run build
+      - name: Compile and test manifest validation
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib manifest_rejects_invalid_slot_or_unbounded_parts
+      - name: Round-trip synthetic credentials in Windows Credential Manager
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib windows_vault_large_session_round_trip -- --ignored
